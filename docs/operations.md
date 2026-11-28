@@ -1,5 +1,11 @@
 # Forecast collection and operations
 
+## Reviewed retrospective recovery, November 28
+
+The dashboard includes explicitly approved retrospective estimates for the ten November 12–27 origins without an original forecast. November 20 retains its original late forecast and issue time. The recovery uses one November 28 adjusted-price vintage, the unchanged frozen model, 21 consecutive input prices per origin and six already matured five-session outcomes. Future outcomes remain pending. Each reconstruction displays its actual calculation timestamp, with `study=retrospective_2026` and `timing=retrospective`; it has no issue timestamp and cannot qualify as prospective evidence.
+
+`configs/public_reconstructions.toml` pins the separate recovery record in private storage. Public export verifies its hashes and independently replays all predictions and available outcomes before projecting approved public fields. Reconstructions do not write to the operational journal or enter its scoring sample. Original records take precedence. The missing-sessions panel was removed at the user's request; missingness evidence remains in the private journal and status dataset. The archived historical model-performance datasets and formal embargo are unchanged.
+
 ## November 27 collector correction (separate review branch)
 
 The hosted GitHub schedules missed the November 27 early-close window. The calendar and two-hour deadline were correct; Actions materialized runs too late. The wrapper also returned before recording missing sessions or collecting matured labels. See [the diagnosis and verification record](results/collector_review_2026-11-27.md). The proposed replacement uses one persistent Windows writer and Actions for private-checkpoint replay and Pages publication. It remains pending merge and activation; the old local task remains disabled.

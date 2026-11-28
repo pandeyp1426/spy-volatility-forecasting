@@ -24,7 +24,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/research-python
       - name: Check collection windows and release boundaries
-        run: python -m pytest -q tests/workflows/test_dashboard_pilot.py tests/workflows/test_hosted_pilot.py tests/workflows/test_pilot_service.py tests/workflows/test_retention_probe.py tests/workflows/test_operations.py tests/workflows/test_public_export.py tests/workflows/test_public_history.py tests/infrastructure/test_retention.py
+        run: python -m pytest -q tests/workflows/test_dashboard_pilot.py tests/workflows/test_hosted_pilot.py tests/workflows/test_pilot_service.py tests/workflows/test_retention_probe.py tests/workflows/test_operations.py tests/workflows/test_public_export.py tests/workflows/test_public_reconstructions.py tests/workflows/test_public_history.py tests/infrastructure/test_retention.py
   gate:
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.PILOT_HOSTED == 'true'
     runs-on: ubuntu-latest

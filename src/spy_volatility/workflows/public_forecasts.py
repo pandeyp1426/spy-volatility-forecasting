@@ -230,6 +230,7 @@ def automatic_pilot_approvals(db, pinned_origins):
 def read_forecasts(root: Path) -> list[dict]:
     """Return verified release-policy records, newest forecast first."""
     root = Path(root).resolve()
+    from spy_volatility.workflows.public_reconstructions import read_reconstructions
     release = tomllib.loads((root / "configs/public_forecasts.toml").read_text(encoding="utf-8"))
     auto = release.get("automatic_2026_pilots", False)
     if (release.get("schema_version") != 1 or not isinstance(auto, bool)
@@ -246,7 +247,7 @@ def read_forecasts(root: Path) -> list[dict]:
             raise ValueError("Formal outcomes require a separately reviewed completed evaluation release")
         seen.add(origin)
     if not approvals and not auto:
-        return []
+        return sorted(read_reconstructions(root), key=lambda row: row["origin"], reverse=True)
     config = tomllib.loads((root / "configs/operations.toml").read_text(encoding="utf-8"))
     store = (root / config["collection"]["store"]).resolve()
     database = store / "journal.sqlite3"
@@ -260,7 +261,8 @@ def read_forecasts(root: Path) -> list[dict]:
         if auto:
             approvals = [*approvals, *automatic_pilot_approvals(db, {day.isoformat() for day in seen})]
         rows = [_release(db, root, store, config, model, identity, approval) for approval in approvals]
-    return sorted(rows, key=lambda r: (r["origin"], r["issued_at_utc"]), reverse=True)
+    rows.extend(read_reconstructions(root, {r["origin"] for r in rows}))
+    return sorted(rows, key=lambda r: r["origin"], reverse=True)
 
 
 def read_coverage(root: Path) -> dict:

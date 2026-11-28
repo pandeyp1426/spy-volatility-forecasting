@@ -19,6 +19,19 @@ const pilot: Forecast = forecastSchema.parse(
   ),
 );
 describe("public research release", () => {
+  it("labels reconstructions with calculation time and rejects on-time or formal aliases", () => {
+    const retrospective = {...pilot, study: "retrospective_2026", timing: "retrospective",
+      issued_at_utc: undefined, calculated_at_utc: "2026-11-28T21:19:35Z"};
+    const record = forecastSchema.parse(retrospective);
+    const report = new ForecastReport(record);
+    expect(report.studyLabel).toBe("Retrospective estimate");
+    expect(report.timestampLabel).toBe("Calculated");
+    expect(report.timestamp).toBe(retrospective.calculated_at_utc);
+    expect(forecastSchema.safeParse({...retrospective, timing: "local_on_time"}).success).toBe(false);
+    expect(forecastSchema.safeParse({...retrospective, issued_at_utc: pilot.issued_at_utc}).success).toBe(false);
+    expect(forecastSchema.safeParse({...retrospective, origin: "2027-01-04"}).success).toBe(false);
+    expect(forecastSchema.safeParse({...retrospective, study: "formal_2027"}).success).toBe(false);
+  });
   it("uses model input order and converts only decimal predictors to percent", () => {
     const report = new ForecastReport(pilot);
     expect(report.inputs.map(input => input.key)).toEqual([

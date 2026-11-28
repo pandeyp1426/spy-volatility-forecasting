@@ -6,20 +6,18 @@ import type { Forecast } from "../src/types/public";
 const approved: Forecast[] = JSON.parse(readFileSync("public/data/forecasts.json", "utf8")).data.rows;
 const latest = approved[0];
 
-test("missed sessions remain visible without replacing the original forecast", async ({page}) => {
-  const manifest = JSON.parse(readFileSync("public/data/manifest.json", "utf8"));
-  const status = JSON.parse(readFileSync("public/data/status.json", "utf8"));
-  status.data.collection = {missed_origins: ["2026-11-27"], missed_outcome_origins: []};
-  const body = JSON.stringify(status);
-  manifest.datasets.status.sha256 = createHash("sha256").update(body).digest("hex");
-  await page.route("**/data/manifest.json", route => route.fulfill({contentType: "application/json", body: JSON.stringify(manifest)}));
-  await page.route("**/data/status.json", route => route.fulfill({contentType: "application/json", body}));
+test("recovered dates fill the selector without the missing-session panel or altered issue times", async ({page}) => {
   await page.goto("./");
-  const missed = page.getByText("1 pilot sessions have no on-time forecast");
-  await expect(missed).toBeVisible();
-  await missed.click();
-  await expect(page.getByText("2026-11-27", {exact: true})).toBeVisible();
+  await expect(page.getByText(/pilot sessions have no on-time forecast/)).toHaveCount(0);
+  await expect(page.getByText(/Retrospective estimate.*Calculated/)).toBeVisible();
+  const selector = page.getByLabel("Forecast origin");
+  for (const day of ["12", "13", "16", "17", "18", "19", "20", "23", "24", "25", "27"])
+    await expect(selector.locator("option").filter({hasText: `2026-11-${day}`})).toHaveCount(1);
   await expect(page.locator(".ridge dd")).toHaveText(latest.predictions_pct.ridge.toFixed(3) + "%");
+  const original = approved.find(row => row.origin === "2026-11-20")!;
+  await selector.selectOption(original.id);
+  await expect(page.getByText(/Late pilot.*Issued/)).toBeVisible();
+  expect(original.issued_at_utc).toBe("2026-11-22T05:22:28.095106+00:00");
 });
 
 test("the public ticker keeps its dark backing and fits its card", async ({page}) => {

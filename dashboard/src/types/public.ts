@@ -34,11 +34,12 @@ export const forecastSchema = z
     id: digest,
     origin: day,
     target_sessions: z.array(day).length(5),
-    issued_at_utc: instant,
+    issued_at_utc: instant.optional(),
+    calculated_at_utc: instant.optional(),
     acquired_at_utc: instant,
     scheduled_close_utc: instant,
-    study: z.enum(["manual_pilot_2026", "pilot_2026", "formal_2027"]),
-    timing: z.enum(["historical_manual_pilot", "local_on_time", "late"]),
+    study: z.enum(["manual_pilot_2026", "pilot_2026", "formal_2027", "retrospective_2026"]),
+    timing: z.enum(["historical_manual_pilot", "local_on_time", "late", "retrospective"]),
     outcome_status: z.enum(["observed", "pending", "withheld"]),
     validation: z.literal("verified"),
     source: z.literal("Yahoo Finance via yfinance"),
@@ -49,7 +50,11 @@ export const forecastSchema = z
   })
   .strict()
   .superRefine((f, ctx) => {
+    const retrospective = f.study === "retrospective_2026";
     if (
+      retrospective !== (f.timing === "retrospective") ||
+      (retrospective ? (!f.calculated_at_utc || !!f.issued_at_utc || !f.origin.startsWith("2026-") ||
+        f.target_sessions.some(day => !day.startsWith("2026-"))) : (!f.issued_at_utc || !!f.calculated_at_utc)) ||
       (f.outcome_status === "observed") !== !!f.outcome ||
       (f.origin.startsWith("2027") &&
         (f.study !== "formal_2027" || f.outcome_status !== "withheld")) ||

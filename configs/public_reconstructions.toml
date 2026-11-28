@@ -1,0 +1,7 @@
+# Approved November 28, 2026: show recovered estimates with their actual
+# calculation time. Original forecasts always take precedence for an origin.
+schema_version = 1
+
+[[recoveries]]
+path = "artifacts/recovered_pilot_data/20261128T211924Z_31a2a948"
+record_sha256 = "a672b410ae1b5823c45ba7b6bc7fd05be39c77e793e29b7aed6bb9d0a96f3c4b"

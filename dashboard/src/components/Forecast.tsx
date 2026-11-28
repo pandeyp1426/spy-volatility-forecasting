@@ -21,11 +21,13 @@ export const timingLabels = {
   historical_manual_pilot: "Historical manual pilot",
   local_on_time: "Locally on time",
   late: "Late diagnostic",
+  retrospective: "Retrospective estimate",
 };
 export const studyLabels = {
   manual_pilot_2026: "November 11 manual pilot",
   pilot_2026: "2026 operational pilots",
   formal_2027: "Formal 2027 study",
+  retrospective_2026: "2026 retrospective estimates",
 };
 export function ModelInputs({ report }: { report: ForecastReport }) {
   return <>
@@ -133,7 +135,7 @@ export function ForecastDetail({ f }: { f: Forecast }) {
     <div className="details">
       <dl>
         {Object.entries({
-          "Issued (UTC)": f.issued_at_utc,
+          [report.timestampLabel + " (UTC)"]: report.timestamp,
           "Input vintage (UTC)": f.acquired_at_utc,
           "Scheduled close (UTC)": f.scheduled_close_utc,
           Source: f.source,
