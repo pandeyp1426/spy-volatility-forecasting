@@ -26,9 +26,18 @@ export class ForecastReport {
   }
 
   get studyLabel() {
+    if (this.record.study === "retrospective_2026") return "Retrospective estimate";
     if (this.record.study === "formal_2027") return "Formal 2027 forecast";
     if (this.record.timing === "local_on_time") return "Locally on-time pilot";
     return "Late pilot";
+  }
+
+  get timestampLabel() {
+    return this.record.timing === "retrospective" ? "Calculated" : "Issued";
+  }
+
+  get timestamp() {
+    return (this.record.calculated_at_utc ?? this.record.issued_at_utc)!;
   }
 
   comparison(metric: ComparisonMetric) {
