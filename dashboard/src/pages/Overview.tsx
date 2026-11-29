@@ -3,6 +3,8 @@ import { useForecasts } from "../services/forecasts";
 import { ForecastReport } from "../models/ForecastReport";
 import { eastern, session } from "../services/format";
 import { MarketQuote } from "../components/MarketQuote";
+import ForecastOutcome from "../components/ForecastOutcome";
+const ForecastHistory = lazy(() => import("../components/ForecastHistory"));
 const Market = lazy(() => import("./Market"));
 const Performance = lazy(() => import("./Performance"));
 const ForecastBreakdown = lazy(() => import("../components/Forecast").then(module => ({default: module.ForecastBreakdown})));
@@ -37,6 +39,7 @@ export default function Overview() {
               <div key={method} className={method}><dt>{label}</dt><dd>{percent.toFixed(3)}%</dd></div>
             ))}
           </dl>
+          <ForecastOutcome record={row} />
           <p className="stamp">{report.studyLabel} · {session(row.origin)} close · {report.timestampLabel} {eastern(report.timestamp)}</p>
           <details className="model-details" onToggle={e => setDetailsOpen(e.currentTarget.open)}>
             <summary>Model inputs and forecast breakdown</summary>
@@ -47,6 +50,9 @@ export default function Overview() {
         </> : <p role="status">{forecasts.error ?? (forecasts.loading ? "Loading forecast…" : "No forecast available.")}</p>}
         {forecasts.localError && <p role="status">{forecasts.localError}</p>}
       </section>
+      {row && <Suspense fallback={<p role="status">Loading forecast history…</p>}>
+        <ForecastHistory records={rows} selected={row} onSelect={setSelected} />
+      </Suspense>}
       <div className="analysis-grid">
         <Suspense fallback={<p role="status">Loading research charts…</p>}>
           <Performance />

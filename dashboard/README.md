@@ -45,7 +45,11 @@ The browser tests start an isolated production preview on port 4187. They use in
 
 ## Refresh from verified private evidence
 
-The exporter automatically releases each original, verified 2026 pilot. A date and event hash in `configs/public_forecasts.toml` can select a specific record. Publishing a pilot outcome requires its own approved hash. Formal 2027 forecasts require an explicit hash and a qualifying retention receipt. Formal outcomes require separate review.
+The exporter automatically releases each original, verified 2026 pilot. A date and event hash in `configs/public_forecasts.toml` can select a specific record. `automatic_2026_outcomes=true` releases its original live outcome after replay confirms the same forecast attempt, all five closed target sessions and the six archived prices. Revisions do not replace originals. An explicit outcome hash takes precedence. Formal 2027 forecasts require an explicit hash and a qualifying retention receipt. Formal outcomes require separate review.
+
+The interactive **Forecast history & outcomes** chart retains every published window, including forecasts whose target sessions are still ahead. Each point is one five-session daily-log-return standard deviation, positioned at the final target session; it is not a separate prediction for every day. Toggle methods, drag the zoom handles, filter by outcome status, click a point or choose a saved origin, and download the archive as CSV. The selected forecast card always shows its outcome as observed, pending or withheld. Missing outcomes have no numeric placeholder. Persistence comes from the private archive and verified public release, so it does not depend on a browser remaining open.
+
+Approved retrospective estimates retain their original calculation times and are labelled separately from issued forecasts. Their pending outcomes can mature using the first complete, replayed live pilot price vintage in private journal order. The exporter does no network acquisition and never changes the reconstruction package, forecast values, issue times, formal embargo or historical performance tables. A pending status remains until a suitable archived vintage is available.
 
 ```powershell
 # From the repository root on the research host

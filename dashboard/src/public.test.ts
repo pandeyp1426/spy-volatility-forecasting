@@ -11,6 +11,8 @@ import { filterRows } from "./pages/Explorer";
 import { chartCsv } from "./components/ResearchCharts";
 import { dataUrl } from "./services/data";
 import { ForecastReport } from "./models/ForecastReport";
+import { historyRows } from "./components/ForecastHistory";
+import { outcomeLabel } from "./components/ForecastOutcome";
 const read = (name: string) =>
   JSON.parse(readFileSync("public/data/" + name + ".json", "utf8"));
 const pilot: Forecast = forecastSchema.parse(
@@ -19,6 +21,19 @@ const pilot: Forecast = forecastSchema.parse(
   ),
 );
 describe("public research release", () => {
+  it("keeps future target windows and distinguishes missing outcomes from a real zero", () => {
+    const pending: Forecast = {...pilot, id: "1".repeat(64), origin: "2026-11-27",
+      target_sessions: ["2026-11-30", "2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04"],
+      outcome: undefined, outcome_status: "pending"};
+    const zero = {...pilot, outcome: {...pilot.outcome!, observed_pct: 0}};
+    expect(historyRows([pending, zero], "all").map(point => [point.end, point.observed])).toEqual([
+      [pilot.target_sessions[4], 0], ["2026-12-04", null],
+    ]);
+    expect(historyRows([pending, zero], "pending").map(point => point.record.id)).toEqual([pending.id]);
+    expect(outcomeLabel(zero)).toBe("Observed · 0.000%");
+    expect(outcomeLabel(pending)).toBe("Pending");
+    expect(outcomeLabel({...pending, outcome_status: "withheld"})).toMatch(/Withheld/);
+  });
   it("labels reconstructions with calculation time and rejects on-time or formal aliases", () => {
     const retrospective = {...pilot, study: "retrospective_2026", timing: "retrospective",
       issued_at_utc: undefined, calculated_at_utc: "2026-11-28T21:19:35Z"};

@@ -9,6 +9,8 @@ import sqlite3
 import pytest
 
 from spy_volatility.workflows import public_export as exporter, public_forecasts as forecasts
+from test_operations import environment
+from test_pilot import prepared
 
 ROOT = Path(__file__).resolve().parents[2]
 TIME = datetime(2026, 11, 19, 15, tzinfo=timezone.utc)
@@ -150,6 +152,71 @@ def test_automatic_policy_rejects_non_boolean(tmp_path):
     approvals(tmp_path, 'automatic_2026_pilots = "false"')
     with pytest.raises(ValueError, match="schema"):
         forecasts.read_forecasts(tmp_path)
+
+
+def test_automatic_outcomes_exclude_revisions_wrong_links_and_formal(tmp_path):
+    from spy_volatility.infrastructure.forecast_store import ForecastStore
+    store = ForecastStore(tmp_path / "isolated")
+    context = {"origin": "2026-11-20", "study": "pilot_2026"}
+    f = store.append({"kind": "forecast", "status": "valid", "evidence_mode": "live",
+                      "context": context, "attempt_id": "original"})
+    approval = {"origin": context["origin"], "forecast_sha256": f["event_hash"]}
+    label = {"kind": "outcome", "status": "valid", "evidence_mode": "live", "context": context,
+             "forecast_attempt_id": "original", "numerical_verification_passed": True}
+    for overrides in ({"revision_of": "previous"}, {"forecast_attempt_id": "other"},
+                      {"status": "failed"}, {"evidence_mode": "synthetic_demo"},
+                      {"numerical_verification_passed": False},
+                      {"context": {"origin": "2027-01-04", "study": "formal_2027"}}):
+        store.append({**label, **overrides})
+    formal = {"origin": "2027-01-04", "forecast_sha256": "0" * 64}
+    with store.connect() as db:
+        assert forecasts.automatic_pilot_outcomes(db, [approval, formal]) == [approval, formal]
+    original = store.append(label)
+    expected = {**approval, "outcome_sha256": original["event_hash"]}
+    with store.connect() as db:
+        assert forecasts.automatic_pilot_outcomes(db, [approval, formal]) == [expected, formal]
+    store.append({**label, "duplicate": True})
+    with store.connect() as db:
+        with pytest.raises(ValueError, match="Multiple original pilot outcomes"):
+            forecasts.automatic_pilot_outcomes(db, [approval])
+        assert forecasts.automatic_pilot_outcomes(db, [expected]) == [expected]
+
+
+def test_public_archive_matures_after_fifth_close_without_replacing_forecast(environment):
+    import pandas as pd
+    from spy_volatility.workflows import operations, pilot
+    worker, market, _ = environment
+    acquire = market.acquire
+    def fixture_provider(settings, directory):
+        prices, metadata, audit = acquire(settings, directory)
+        metadata["synthetic"] = False  # Isolated test of the live release path.
+        metadata["actual_source"] = "Artificial integration fixture, never published"
+        pilot.write_json(directory / "metadata.json", metadata)
+        return prices, metadata, audit
+    worker = operations.Operations(worker.config_path, clock=market.now, acquire=fixture_provider)
+    policy = worker.root / "configs/public_forecasts.toml"
+    policy.write_text('schema_version=1\nautomatic_2026_pilots=true\nautomatic_2026_outcomes=true\n')
+    forecast = worker.execute("forecast")[0]
+    assert forecast["kind"] == "forecast", forecast
+    before = forecasts.read_forecasts(worker.root)[0]
+    assert before["outcome_status"] == "pending" and "outcome" not in before
+    market.instant = pd.Timestamp(forecast["context"]["target_close_utc"])
+    assert worker.execute("outcomes")[0]["status"] == "not_mature"
+    assert forecasts.read_forecasts(worker.root) == [before]
+    market.instant += pd.Timedelta(minutes=1)
+    labels = worker.execute("outcomes")
+    label = next(record for record in labels if record.get("kind") == "outcome")
+    after = forecasts.read_forecasts(worker.root)[0]
+    assert after["outcome"]["observed_pct"] == 100 * label["outcome"]["observed_volatility"]
+    assert after["outcome_status"] == "observed"
+    assert {key: value for key, value in after.items() if key not in ("outcome", "outcome_status")} == {
+        key: value for key, value in before.items() if key != "outcome_status"}
+    market.instant += pd.Timedelta(minutes=1)
+    market.revision = .01
+    worker.execute("outcomes", origin=before["origin"], reason="Test revised vintage")
+    assert forecasts.read_forecasts(worker.root) == [after]
+    policy.write_text('schema_version=1\nautomatic_2026_pilots=true\n')
+    assert forecasts.read_forecasts(worker.root) == [before]
 
 
 def test_consistent_release_with_fixed_timestamp(tmp_path,monkeypatch):

@@ -227,14 +227,60 @@ def automatic_pilot_approvals(db, pinned_origins):
     return approvals.values()
 
 
+def automatic_pilot_outcomes(db, approvals):
+    """Attach the original live label for each already selected pilot forecast."""
+    result = []
+    for approval in approvals:
+        if not approval["origin"].startswith("2026-") or "outcome_sha256" in approval:
+            result.append(approval)
+            continue
+        event = _event(db, approval["forecast_sha256"], approval["origin"], ("forecast", "pilot_import"))
+        candidates = db.execute("""SELECT event_hash FROM events
+            WHERE json_extract(payload, '$.kind') = 'outcome'
+              AND json_extract(payload, '$.status') = 'valid'
+              AND json_extract(payload, '$.evidence_mode') = 'live'
+              AND json_extract(payload, '$.numerical_verification_passed') = 1
+              AND json_extract(payload, '$.context.study') = 'pilot_2026'
+              AND json_extract(payload, '$.context.origin') = ?
+              AND json_extract(payload, '$.forecast_attempt_id') = ?
+              AND json_extract(payload, '$.revision_of') IS NULL ORDER BY sequence
+            """, (approval["origin"], event["attempt_id"])).fetchall()
+        if len(candidates) > 1:
+            raise ValueError("Multiple original pilot outcomes; explicit approval required")
+        result.append({**approval, "outcome_sha256": candidates[0][0]} if candidates else approval)
+    return result
+
+
+def released_pilot_vintages(db, store, approvals):
+    """Read only snapshots whose original forecast/label has just passed replay."""
+    sources = []
+    for approval in approvals:
+        if not approval["origin"].startswith("2026-"):
+            continue
+        for key, kinds in (("forecast_sha256", ("forecast", "pilot_import")), ("outcome_sha256", ("outcome",))):
+            if key not in approval:
+                continue
+            digest = approval[key]
+            event = _event(db, digest, approval["origin"], kinds)
+            if event["kind"] == "pilot_import":
+                # Imported manual input vintages are unnecessary for maturing
+                # the later recovery windows. Its approved outcome is usable.
+                continue
+            sequence = db.execute("SELECT sequence FROM events WHERE event_hash = ?", (digest,)).fetchone()[0]
+            sources.append((sequence, event))
+    for _, event in sorted(sources, key=lambda item: item[0]):
+        yield _snapshot(_evidence(store, event), event)
+
+
 def read_forecasts(root: Path) -> list[dict]:
     """Return verified release-policy records, newest forecast first."""
     root = Path(root).resolve()
-    from spy_volatility.workflows.public_reconstructions import read_reconstructions
+    from spy_volatility.workflows.public_reconstructions import read_reconstructions, mature_reconstructions
     release = tomllib.loads((root / "configs/public_forecasts.toml").read_text(encoding="utf-8"))
     auto = release.get("automatic_2026_pilots", False)
-    if (release.get("schema_version") != 1 or not isinstance(auto, bool)
-            or set(release) - {"schema_version", "forecasts", "automatic_2026_pilots"}):
+    auto_outcomes = release.get("automatic_2026_outcomes", False)
+    if (release.get("schema_version") != 1 or not isinstance(auto, bool) or not isinstance(auto_outcomes, bool)
+            or set(release) - {"schema_version", "forecasts", "automatic_2026_pilots", "automatic_2026_outcomes"}):
         raise ValueError("Unknown forecast approval schema")
     approvals = release.get("forecasts", [])
     seen = set()
@@ -260,8 +306,13 @@ def read_forecasts(root: Path) -> list[dict]:
         db.execute("BEGIN")
         if auto:
             approvals = [*approvals, *automatic_pilot_approvals(db, {day.isoformat() for day in seen})]
+        if auto_outcomes:
+            approvals = automatic_pilot_outcomes(db, approvals)
         rows = [_release(db, root, store, config, model, identity, approval) for approval in approvals]
-    rows.extend(read_reconstructions(root, {r["origin"] for r in rows}))
+        reconstructed = read_reconstructions(root, {r["origin"] for r in rows})
+        if auto_outcomes and any(r["outcome_status"] == "pending" for r in reconstructed):
+            reconstructed = mature_reconstructions(reconstructed, released_pilot_vintages(db, store, approvals))
+        rows.extend(reconstructed)
     return sorted(rows, key=lambda r: r["origin"], reverse=True)
 
 
