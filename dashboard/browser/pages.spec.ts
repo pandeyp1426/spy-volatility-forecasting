@@ -6,6 +6,88 @@ import type { Forecast } from "../src/types/public";
 const approved: Forecast[] = JSON.parse(readFileSync("public/data/forecasts.json", "utf8")).data.rows;
 const latest = approved[0];
 
+test("saved volatility chart selects windows, filters outcomes and exports the archive", async ({page}, info) => {
+  await page.route("**/embed-widget/**", route => route.fulfill({body: "SPY quote", contentType: "text/plain"}));
+  await page.goto("./");
+  const history = page.getByRole("region", {name: "Forecast history & outcomes"});
+  const outcome = page.getByRole("group", {name: "Selected forecast outcome"});
+  await expect(history.getByText(/12 saved windows/)).toBeVisible();
+  await expect(outcome.getByText("Pending", {exact: true})).toBeVisible();
+  await expect(history.locator(".recharts-line-curve")).toHaveCount(4);
+  await history.locator(".recharts-line-dots circle").first().click();
+  await expect(history.getByLabel("Inspect saved forecast")).toHaveValue(approved.at(-1)!.id);
+  await history.getByRole("button", {name: "20-session benchmark", exact: true}).click();
+  await expect(history.locator(".recharts-line-curve")).toHaveCount(3);
+  const observed = approved.find(row => row.outcome_status === "observed")!;
+  await history.getByLabel("Inspect saved forecast").selectOption(observed.id);
+  await expect(outcome.getByText(`Observed · ${observed.outcome!.observed_pct.toFixed(3)}%`, {exact: true})).toBeVisible();
+  await expect(page.locator(".ridge dd")).toHaveText(observed.predictions_pct.ridge.toFixed(3) + "%");
+  await history.getByLabel("History outcome filter").selectOption("pending");
+  await expect(history.locator(".recharts-line-curve")).toHaveCount(2);
+  await history.getByText("Data table", {exact: true}).click();
+  await expect(history.getByRole("cell", {name: "pending", exact: true})).toHaveCount(5);
+  await expect(history.getByRole("cell", {name: "2026-12-04", exact: true})).toBeVisible();
+  await history.getByLabel("History outcome filter").selectOption("withheld");
+  await expect(history.getByText("No saved windows match this outcome status.")).toBeVisible();
+  await history.getByLabel("History outcome filter").selectOption("all");
+  const downloadPromise = page.waitForEvent("download");
+  await history.getByRole("button", {name: "Download saved-volatility-forecasts as CSV"}).click();
+  const download = await downloadPromise;
+  const csv = readFileSync((await download.path())!, "utf8");
+  expect(csv.split("\r\n")).toHaveLength(13);
+  expect(csv).toContain('"Calculated at (UTC)"');
+  expect(csv).toContain('"2026-11-27"');
+  expect(csv).toContain('"pending","",""');
+  await history.getByLabel("Inspect saved forecast").selectOption(latest.id);
+  await page.screenshot({path: info.outputPath("forecast-history-desktop.png"), fullPage: true});
+  await page.setViewportSize({width: 375, height: 812});
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
+  await page.screenshot({path: info.outputPath("forecast-history-mobile.png"), fullPage: true});
+});
+
+test("a later publication adds a saved forecast and reveals an outcome without losing earlier predictions", async ({page}) => {
+  const manifest = JSON.parse(readFileSync("public/data/manifest.json", "utf8"));
+  manifest.generated_at = "2026-12-04T21:30:00Z";
+  const files = new Map<string, string>();
+  const newRecord: Forecast = {...latest, id: "a".repeat(64), origin: "2026-11-30",
+    target_sessions: ["2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04", "2026-12-07"],
+    study: "pilot_2026", timing: "local_on_time", calculated_at_utc: undefined,
+    issued_at_utc: "2026-11-30T21:05:00Z", acquired_at_utc: "2026-11-30T21:04:00Z",
+    scheduled_close_utc: "2026-11-30T21:00:00Z", outcome_status: "pending", outcome: undefined};
+  for (const [key, entry] of Object.entries(manifest.datasets) as [string, {file: string; sha256: string}][]) {
+    const doc = JSON.parse(readFileSync("public/data/" + entry.file, "utf8"));
+    doc.generated_at = manifest.generated_at;
+    if (key === "forecasts") {
+      doc.data.rows[0] = {...latest, outcome_status: "observed", outcome: {
+        observed_pct: 0, acquired_at_utc: "2026-12-04T21:20:00Z",
+        signed_error_pp: latest.predictions_pct, absolute_error_pp: latest.predictions_pct,
+      }};
+      doc.data.rows.unshift(newRecord);
+    }
+    const body = JSON.stringify(doc);
+    files.set(entry.file, body);
+    entry.sha256 = createHash("sha256").update(body).digest("hex");
+  }
+  files.set("manifest.json", JSON.stringify(manifest));
+  let updated = false;
+  await page.route("**/data/*.json", route => updated ? route.fulfill({contentType: "application/json",
+    body: files.get(new URL(route.request().url()).pathname.split("/").pop()!)}) : route.continue());
+  await page.clock.install();
+  await page.goto("./");
+  const history = page.getByRole("region", {name: "Forecast history & outcomes"});
+  await expect(history.getByText(/12 saved windows/)).toBeVisible();
+  updated = true;
+  await page.clock.fastForward(61_000);
+  await expect(history.getByText(/13 saved windows/)).toBeVisible();
+  await history.getByLabel("Inspect saved forecast").selectOption(latest.id);
+  await expect(page.getByRole("group", {name: "Selected forecast outcome"}).getByText("Observed · 0.000%", {exact: true})).toBeVisible();
+  await expect(page.locator(".ridge dd")).toHaveText(latest.predictions_pct.ridge.toFixed(3) + "%");
+  await expect(history.getByLabel("Inspect saved forecast").locator("option")).toHaveCount(13);
+  await page.reload();
+  await expect(history.getByText(/13 saved windows/)).toBeVisible();
+  await expect(page.getByRole("group", {name: "Selected forecast outcome"}).getByText("Pending", {exact: true})).toBeVisible();
+});
+
 test("recovered dates fill the selector without the missing-session panel or altered issue times", async ({page}) => {
   await page.goto("./");
   await expect(page.getByText(/pilot sessions have no on-time forecast/)).toHaveCount(0);
@@ -16,7 +98,7 @@ test("recovered dates fill the selector without the missing-session panel or alt
   await expect(page.locator(".ridge dd")).toHaveText(latest.predictions_pct.ridge.toFixed(3) + "%");
   const original = approved.find(row => row.origin === "2026-11-20")!;
   await selector.selectOption(original.id);
-  await expect(page.getByText(/Late pilot.*Issued/)).toBeVisible();
+  await expect(page.locator(".stamp").filter({hasText: /Late pilot.*Issued/})).toBeVisible();
   expect(original.issued_at_utc).toBe("2026-11-22T05:22:28.095106+00:00");
 });
 
@@ -84,7 +166,7 @@ test("one page shows three estimates on desktop and mobile", async ({page}, info
   await expect(page.getByRole("navigation")).toHaveCount(0);
   await page.screenshot({path: info.outputPath("forecast-desktop.png")});
   await page.setViewportSize({width: 375, height: 812});
-  await expect(page.getByText("5-session benchmark", {exact: true})).toBeVisible();
+  await expect(page.locator(".estimates").getByText("5-session benchmark", {exact: true})).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
   await page.screenshot({path: info.outputPath("forecast-mobile.png")});
 });

@@ -89,8 +89,27 @@ footer { margin-top: 11px; text-align: right; }
 .model-inputs > div { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; border-bottom: 1px solid var(--stroke); }
 .model-inputs dd { font-variant-numeric: tabular-nums; }
 .compareplot { height: 180px; }
+.forecast-outcome { display: flex; align-items: center; justify-content: space-between; gap: 18px; padding: 14px 16px; margin: 0 0 18px; background: #0e1924; border: 1px solid var(--stroke); border-radius: 9px; }
+.forecast-outcome > div { display: grid; gap: 4px; flex: 0 0 auto; }
+.outcome-caption { color: var(--muted); font-size: .78rem; }
+.forecast-outcome strong { font-size: 1rem; }
+.forecast-outcome[data-state="observed"] strong { color: var(--mint); }
+.forecast-outcome p { color: var(--muted); font-size: .81rem; line-height: 1.5; max-width: 480px; }
+.forecast-history { margin-top: 16px; }
+.history-plot { height: 320px; min-width: 0; }
+.history-inspect { margin-top: 18px; }
+.history-inspect select { max-width: 100%; background: #182635; color: #e2ecf4; border: 1px solid #405165; padding: 7px 8px; border-radius: 6px; font: inherit; }
+.history-tooltip { background: #142134; border: 1px solid #465777; border-radius: 8px; padding: 12px; font-size: .8rem; max-width: min(350px, 85vw); }
+.history-tooltip p, .history-tooltip small { color: var(--muted); margin: 5px 0; }
+.history-tooltip small { display: block; }
+.history-tooltip dl > div { display: flex; justify-content: space-between; gap: 20px; padding: 3px 0; }
+.history-tooltip dd { text-align: right; }
 @media (max-width: 900px) { .analysis-grid { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 580px) {
+  .forecast-outcome { align-items: start; flex-direction: column; gap: 8px; }
+  .history-plot { height: 270px; }
+  .history-inspect label { display: grid; gap: 6px; }
+  .history-inspect select { margin-left: 0; }
   .breakdown { grid-template-columns: minmax(0, 1fr); gap: 6px; }
   .research-card .rc-position-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
   .dashboard { width: calc(100% - 28px); }

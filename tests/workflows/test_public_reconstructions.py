@@ -81,3 +81,51 @@ def test_recovery_rejects_tampering_and_false_timing(archive, corruption):
         seal()
     with pytest.raises(ValueError):
         recovery.read_reconstructions(worker.root)
+
+
+def test_retrospective_pending_outcome_uses_first_complete_mature_vintage(archive):
+    worker, _, _, _, _ = archive
+    from spy_volatility.workflows.operations_demo import SyntheticMarket
+    prices = SyntheticMarket().prices
+    rows = recovery.read_reconstructions(worker.root)
+    pending = rows[1]
+    close = worker.calendar.loc[pending["target_sessions"][-1]].market_close
+    assert recovery.mature_reconstructions(rows, [(prices, close.isoformat())]) == rows
+    acquired = (close + pd.Timedelta(minutes=5)).isoformat()
+    # An incomplete snapshot cannot provide a placeholder observation.
+    assert recovery.mature_reconstructions(rows, [(prices.drop(pending["target_sessions"][2]), acquired)]) == rows
+    completed = recovery.mature_reconstructions(rows, [(prices, acquired), (prices * 2, acquired)])
+    assert completed[0] == rows[0]
+    assert completed[1]["outcome_status"] == "observed"
+    assert completed[1]["outcome"]["acquired_at_utc"] == acquired
+    assert pending["outcome_status"] == "pending" and "outcome" not in pending
+    assert {key: value for key, value in completed[1].items() if key not in ("outcome", "outcome_status")} == {
+        key: value for key, value in pending.items() if key != "outcome_status"}
+    assert recovery.mature_reconstructions(completed, [(prices * 3, acquired)]) == completed
+    with pytest.raises(ValueError, match="Only 2026"):
+        recovery.mature_reconstructions([{**pending, "study": "formal_2027"}], [])
+
+
+def test_public_export_matures_recovery_from_replayed_later_forecast(archive):
+    from spy_volatility.workflows import operations, public_forecasts
+    from spy_volatility.workflows.operations_demo import SyntheticMarket
+    old, directory, _, _, _ = archive
+    market = SyntheticMarket("2026-11-30T21:05:00Z")
+    def fixture_provider(settings, output):
+        prices, metadata, audit = market.acquire(settings, output)
+        metadata["synthetic"] = False  # Isolated temporary fixture only.
+        pilot.write_json(output / "metadata.json", metadata)
+        return prices, metadata, audit
+    worker = operations.Operations(old.config_path, clock=market.now, acquire=fixture_provider)
+    (worker.root / "configs/public_forecasts.toml").write_text(
+        'schema_version=1\nautomatic_2026_pilots=true\nautomatic_2026_outcomes=true\n')
+    forecast = worker.execute("forecast")[0]
+    assert forecast["kind"] == "forecast", forecast
+    original = pilot.sha(directory / "recovery_record.json")
+    rows = public_forecasts.read_forecasts(worker.root)
+    assert rows[0]["origin"] == "2026-11-30" and rows[0]["outcome_status"] == "pending"
+    recovered = next(row for row in rows if row["origin"] == "2026-11-20")
+    assert recovered["outcome_status"] == "observed" and recovered["study"] == "retrospective_2026"
+    assert recovered["outcome"]["acquired_at_utc"] == market.instant.isoformat()
+    assert recovered["calculated_at_utc"] == "2026-11-28T21:00:00+00:00"
+    assert pilot.sha(directory / "recovery_record.json") == original

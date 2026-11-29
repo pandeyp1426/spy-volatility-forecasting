@@ -10,7 +10,7 @@ import pandas as pd
 
 from spy_volatility.core.data import get_snapshot
 from spy_volatility.core.models import FEATURE_COLUMNS
-from spy_volatility.core.outcomes import forecast_errors, realized_volatility
+from spy_volatility.core.outcomes import forecast_errors, realized_volatility, study_for
 from spy_volatility.workflows import pilot
 from spy_volatility.workflows.public_forecasts import METHODS, _pilot_replay_matches
 
@@ -106,3 +106,41 @@ def read_reconstructions(root: Path, excluded=()):
         seen.update(r["origin"] for r in rows)
         results.extend(rows)
     return results
+
+
+def mature_reconstructions(rows, vintages):
+    """Complete pending retrospective windows from replayed private vintages.
+
+    The original reconstruction is immutable. The first suitable journal
+    vintage supplies its outcome, never a new prediction or issuance time.
+    """
+    result = [dict(row) for row in rows]
+    pending = []
+    for row in result:
+        if row["study"] != "retrospective_2026" or study_for(row["origin"], row["target_sessions"]) != "pilot_2026":
+            raise ValueError("Only 2026 retrospective outcomes may mature here")
+        if row["outcome_status"] != "pending":
+            continue
+        schedule = pilot.pilot_schedule(pd.Timestamp(row["scheduled_close_utc"]) + pd.Timedelta(seconds=1))
+        sessions = pd.DatetimeIndex([row["origin"], *row["target_sessions"]])
+        if not sessions.equals(schedule.index[20:]):
+            raise ValueError("Reconstruction outcome targets differ from the calendar")
+        pending.append((row, sessions, schedule.market_close.iloc[-1]))
+    if not pending:
+        return result
+    for prices, acquired in vintages:
+        instant = pd.Timestamp(acquired)
+        for row, sessions, close in pending:
+            if row["outcome_status"] != "pending" or instant <= close or not sessions.isin(prices.index).all():
+                continue
+            observed = realized_volatility(prices.reindex(sessions), sessions, close, instant)["observed_volatility"]
+            forecast = {"forecast_session": row["origin"], "target_sessions": row["target_sessions"],
+                        "predictions": {key: row["predictions_pct"][name] / 100 for name, key in METHODS.items()}}
+            errors = forecast_errors(forecast, observed, instant)["errors"]
+            row["outcome"] = {"observed_pct": 100 * observed, "acquired_at_utc": instant.isoformat(),
+                              "signed_error_pp": {name: errors[key]["signed_error_pp"] for name, key in METHODS.items()},
+                              "absolute_error_pp": {name: errors[key]["absolute_error_pp"] for name, key in METHODS.items()}}
+            row["outcome_status"] = "observed"
+        if all(row["outcome_status"] == "observed" for row, _, _ in pending):
+            break
+    return result

@@ -1,11 +1,15 @@
 # Research release decisions. Each entry approves exactly one preserved forecast
-# by its content hash. An omitted 2026 outcome remains unpublished. Formal
+# by its content hash. Original 2026 outcomes may be released by the policy below. Formal
 # forecasts require a verified timely retention receipt and cannot include an
 # outcome approval. Scientific records and release decisions are independent.
 schema_version = 1
 # Automatically release the original, independently replayed, live 2026 pilot
-# forecast for each origin. Outcomes and formal forecasts still require pins.
+# forecast for each origin. Formal forecasts still require pins.
 automatic_2026_pilots = true
+# Publish each original pilot outcome only after its five targets close and
+# its archived prices, forecast linkage and sample standard deviation replay.
+# Also mature retrospective windows from these replayed private price vintages.
+automatic_2026_outcomes = true
 
 [[forecasts]]
 origin = "2026-11-11"

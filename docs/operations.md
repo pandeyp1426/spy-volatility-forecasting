@@ -1,5 +1,11 @@
 # Forecast collection and operations
 
+## Saved forecast chart and visible outcomes
+
+The dashboard archives every published forecast window in an interactive volatility chart. Predictions and realized volatility are aligned to the fifth target session; the forecast card and chart identify pending, observed and embargoed outcomes. The underlying private journal retains original predictions across future releases. CSV export includes origin, target window, record type, actual issue/calculation time, all three predictions and the outcome status and acquisition time.
+
+`automatic_2026_outcomes=true` in the release policy selects only the original valid live outcome linked to the selected pilot forecast. Its archived six-price window, calendar maturity and numerical result must replay before release. Failed attempts, revisions and formal outcomes cannot be automatically selected; an explicit approved outcome hash still takes precedence. For retrospective estimates, pending outcomes can be calculated from the first complete, replayed live pilot price vintage in private journal order, after the final target close. This read-only projection does not change reconstruction files or introduce prospective journal records. New releases update an open dashboard; missing acquisitions remain pending.
+
 ## Reviewed retrospective recovery, November 28
 
 The dashboard includes explicitly approved retrospective estimates for the ten November 12–27 origins without an original forecast. November 20 retains its original late forecast and issue time. The recovery uses one November 28 adjusted-price vintage, the unchanged frozen model, 21 consecutive input prices per origin and six already matured five-session outcomes. Future outcomes remain pending. Each reconstruction displays its actual calculation timestamp, with `study=retrospective_2026` and `timing=retrospective`; it has no issue timestamp and cannot qualify as prospective evidence.
