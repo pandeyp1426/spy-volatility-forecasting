@@ -49,6 +49,13 @@ This separate command creates `artifacts/pilots/`, retains unsuccessful attempts
 
 The [operational collector](docs/operations.md) extends the pilot with durable attempts, matured outcomes, guarded scoring and optional versioned S3 retention. For 2026 after-close forecasts, the research PC can hand collection and website publication to GitHub Actions. The formal 2027 study requires its separate retention setup.
 
+The separate website feed runs in GitHub Actions throughout the year. Saved
+forecasts move from Pending to Observed after their fifth target session closes
+and the outcome passes verification. Original predictions and inputs remain
+unchanged; the history CSV includes inputs, outcomes, errors and evidence IDs for
+accuracy checks and future training experiments. The collector does not retrain
+the model or alter the formal study.
+
 ```powershell
 # Inspect readiness without issuing a forecast
 .\.venv\Scripts\python.exe -m spy_volatility.workflows.operations check

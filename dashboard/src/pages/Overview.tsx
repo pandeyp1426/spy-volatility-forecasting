@@ -26,7 +26,7 @@ export default function Overview() {
         <header className="research-head">
           <h2 id="forecast-title">{row?.study === "operational" ? "Next five trading sessions" :
             `Five-session ${row?.timing === "retrospective" ? "estimate" : "forecast"}`}</h2>
-          {rows.length > 1 && <label className="record-select">Forecast origin
+          {rows.length > 1 && <label className="record-select">Based on close
             <select value={rows.some(record => record.id === selected) ? selected : ""} onChange={e => setSelected(e.target.value)}>
               <option value="">Latest · {rows[0].origin}</option>
               {rows.slice(1).map(record => <option key={record.id} value={record.id}>{record.origin}</option>)}
@@ -38,6 +38,8 @@ export default function Overview() {
             {session(row.target_sessions[0])} – {session(row.target_sessions[4])}, {row.target_sessions[4].slice(0, 4)}
           </p>
           <p className="definition">Expected standard deviation of daily returns across this window.</p>
+          {row.study === "operational" && <p className="panel-desc">Uses the {session(row.origin)} closing prices.
+            A new forecast follows each completed trading day.</p>}
           {nextUpdate && row.id === rows[0].id && <p className="stamp" role="status">
             {service?.status === "waiting_for_prices"
               ? `Waiting for verified prices for ${session(service.expected_origin)}, ${service.expected_origin.slice(0, 4)}. Showing the latest available forecast.`

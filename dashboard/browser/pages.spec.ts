@@ -46,6 +46,10 @@ test("saved volatility chart selects windows, filters outcomes and exports the a
   const csv = readFileSync((await download.path())!, "utf8");
   expect(csv.split("\r\n")).toHaveLength(approved.length + 1);
   expect(csv).toContain('"Calculated at (UTC)"');
+  expect(csv).toContain('"Input volatility_20 (decimal)"');
+  expect(csv).toContain('"Ridge regression signed error (pp)"');
+  expect(csv).toContain('"Forecast evidence ID"');
+  expect(csv).toContain(latest.id);
   expect(csv).toContain(`\r\n"${latest.origin}",`);
   if (pendingRows.length) expect(csv).toContain('"pending","",""');
   if (withheldRows.length) expect(csv).toContain('"withheld","",""');
@@ -58,6 +62,7 @@ test("saved volatility chart selects windows, filters outcomes and exports the a
 
 test("a later publication adds a saved forecast and reveals an outcome without losing earlier predictions", async ({page}) => {
   const manifest = JSON.parse(readFileSync("public/data/manifest.json", "utf8"));
+  const initialManifest = structuredClone(manifest);
   manifest.generated_at = new Date(Date.parse(manifest.generated_at) + 3_600_000).toISOString();
   const files = new Map<string, string>();
   const nextOrigin = latest.target_sessions[0];
@@ -68,16 +73,25 @@ test("a later publication adds a saved forecast and reveals an outcome without l
     study: "operational", timing: "operational", calculated_at_utc: undefined,
     next_update_after_utc: latest.target_sessions[1] + "T21:05:00Z",
     issued_at_utc: nextOrigin + "T21:07:00Z", acquired_at_utc: nextOrigin + "T21:06:00Z",
-    scheduled_close_utc: nextOrigin + "T21:00:00Z", outcome_status: "withheld", outcome: undefined,
+    scheduled_close_utc: nextOrigin + "T21:00:00Z", outcome_status: "pending", outcome: undefined,
     predictions_pct: {...latest.predictions_pct, ridge: 2.345}};
-  const resolved = approved.find(row => row.study !== "operational" && row.origin.startsWith("2026-"))!;
+  // Supply a pending operational case explicitly: real archives can have any
+  // number of pending windows, including zero after a prolonged interruption.
+  const resolved: Forecast = {...latest, study: "operational", timing: "operational",
+    calculated_at_utc: undefined, issued_at_utc: latest.issued_at_utc ?? latest.calculated_at_utc,
+    next_update_after_utc: latest.next_update_after_utc ?? latest.target_sessions[0] + "T21:05:00Z",
+    outcome_status: "pending", outcome: undefined};
+  const initialForecasts = JSON.parse(readFileSync("public/data/forecasts.json", "utf8"));
+  initialForecasts.data.rows[0] = resolved;
+  const initialBody = JSON.stringify(initialForecasts);
+  initialManifest.datasets.forecasts.sha256 = createHash("sha256").update(initialBody).digest("hex");
   for (const [key, entry] of Object.entries(manifest.datasets) as [string, {file: string; sha256: string}][]) {
     const doc = JSON.parse(readFileSync("public/data/" + entry.file, "utf8"));
     doc.generated_at = manifest.generated_at;
     if (key === "forecasts") {
       const resolvedIndex = doc.data.rows.findIndex((row: Forecast) => row.id === resolved.id);
       doc.data.rows[resolvedIndex] = {...resolved, outcome_status: "observed", outcome: {
-        observed_pct: 0, acquired_at_utc: "2026-12-04T21:20:00Z",
+        observed_pct: 0, acquired_at_utc: resolved.target_sessions[4] + "T21:20:00Z",
         signed_error_pp: resolved.predictions_pct, absolute_error_pp: resolved.predictions_pct,
       }};
       doc.data.rows.unshift(newRecord);
@@ -90,12 +104,18 @@ test("a later publication adds a saved forecast and reveals an outcome without l
   }
   files.set("manifest.json", JSON.stringify(manifest));
   let updated = false;
-  await page.route("**/data/*.json", route => updated ? route.fulfill({contentType: "application/json",
-    body: files.get(new URL(route.request().url()).pathname.split("/").pop()!)}) : route.continue());
+  await page.route("**/data/*.json", route => {
+    const filename = new URL(route.request().url()).pathname.split("/").pop()!;
+    if (updated) return route.fulfill({contentType: "application/json", body: files.get(filename)});
+    if (filename === "manifest.json") return route.fulfill({json: initialManifest});
+    if (filename === "forecasts.json") return route.fulfill({contentType: "application/json", body: initialBody});
+    return route.continue();
+  });
   await page.clock.install({time: new Date(newRecord.issued_at_utc!)});
   await page.goto("./");
   const history = page.getByRole("region", {name: "Forecast history & outcomes"});
   await expect(history.getByText(new RegExp(`^${approved.length} saved windows`))).toBeVisible();
+  await expect(page.getByRole("group", {name: "Selected forecast outcome"}).getByText("Pending", {exact: true})).toBeVisible();
   updated = true;
   await page.clock.fastForward(61_000);
   await expect(history.getByText(new RegExp(`^${approved.length + 1} saved windows`))).toBeVisible();
@@ -105,10 +125,18 @@ test("a later publication adds a saved forecast and reveals an outcome without l
   await history.getByLabel("Inspect saved forecast").selectOption(resolved.id);
   await expect(page.getByRole("group", {name: "Selected forecast outcome"}).getByText("Observed · 0.000%", {exact: true})).toBeVisible();
   await expect(page.locator(".ridge dd")).toHaveText(resolved.predictions_pct.ridge.toFixed(3) + "%");
+  const exportDownload = page.waitForEvent("download");
+  await history.getByRole("button", {name: "Download saved-volatility-forecasts as CSV"}).click();
+  const exported = readFileSync((await (await exportDownload).path())!, "utf8");
+  const observedCsvRow = exported.split("\r\n").find(line => line.startsWith(`"${resolved.origin}",`))!;
+  expect(observedCsvRow).toContain('"observed","0"');
+  expect(observedCsvRow).toContain(`"${resolved.predictions_pct.ridge}"`);
+  expect(observedCsvRow).toContain(resolved.issued_at_utc);
+  expect(observedCsvRow).toContain(resolved.id);
   await expect(history.getByLabel("Inspect saved forecast").locator("option")).toHaveCount(approved.length + 1);
   await page.reload();
   await expect(history.getByText(new RegExp(`^${approved.length + 1} saved windows`))).toBeVisible();
-  await expect(page.getByRole("group", {name: "Selected forecast outcome"}).getByText("Not evaluated", {exact: true})).toBeVisible();
+  await expect(page.getByRole("group", {name: "Selected forecast outcome"}).getByText("Pending", {exact: true})).toBeVisible();
   await page.clock.setSystemTime(new Date(Date.parse(newRecord.next_update_after_utc!) + 60_000));
   await page.clock.fastForward(61_000);
   await expect(page.getByText(/Waiting for a newer forecast/)).toBeVisible();
@@ -132,7 +160,7 @@ test("a provider delay shows the missing close and retains the last verified for
 test("recovered dates fill the selector without the missing-session panel or altered issue times", async ({page}) => {
   await page.goto("./");
   await expect(page.getByText(/pilot sessions have no on-time forecast/)).toHaveCount(0);
-  const selector = page.getByLabel("Forecast origin");
+  const selector = page.getByLabel("Based on close");
   for (const day of ["12", "13", "16", "17", "18", "19", "20", "23", "24", "25", "27"])
     await expect(selector.locator("option").filter({hasText: `2026-11-${day}`})).toHaveCount(1);
   await expect(page.locator(".ridge dd")).toHaveText(latest.predictions_pct.ridge.toFixed(3) + "%");

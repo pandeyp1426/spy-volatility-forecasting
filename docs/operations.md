@@ -27,8 +27,27 @@ without writing to the research journal, fitting a model, or acquiring/publishin
 study outcomes. Approved research forecasts take precedence for an identical origin.
 The operational feed fills missing origins and continues after the December 23
 pilot cutoff. Formal 2027 issuance, external retention and outcome embargo rules
-are unchanged. Operational rows are explicitly labelled and their outcomes are
-not evaluated by this feed.
+are unchanged. Operational rows start **Pending** and become **Observed** after
+all five target sessions close and verified adjusted prices are available. Every
+cloud tick checks unresolved windows, even when that origin's forecast already
+exists or the newest prices are delayed. Failed outcome downloads remain pending
+and retry automatically; historical gaps or replay errors still fail verification.
+
+Each first successful outcome is retained separately under
+`artifacts/operational_forecasts/outcomes`, linked to the original forecast hash.
+Its six adjusted prices (origin plus five targets), acquisition timestamp, exchange
+calendar, executing source and independent sample-standard-deviation check are
+preserved and replayed before publication. Retries never overwrite a forecast,
+issue time, predictor, prediction or previously published outcome vintage.
+Signed and absolute errors are shown in daily-volatility percentage points.
+
+The history CSV includes all three predictions and errors, the five saved input
+features in decimal units, the realized outcome and acquisition times, model ID
+and forecast evidence ID. Pending labels stay blank. This archive can support a
+separate future training experiment using matured labels and time-ordered splits;
+it does not trigger automatic retraining or change the frozen research model.
+Keep retrospective estimates and formal-study records identified, and preserve
+the formal holdout and scoring rules when selecting any future training sample.
 
 The production page checks releases every minute and updates the default latest
 forecast automatically. An operational forecast shows its next expected update
@@ -53,7 +72,7 @@ active requirement for this cloud feed. Do not activate a second evidence writer
 
 The dashboard archives every published forecast window in an interactive volatility chart. Predictions and realized volatility are aligned to the fifth target session; the forecast card and chart identify pending, observed and embargoed outcomes. The underlying private journal retains original predictions across future releases. CSV export includes origin, target window, record type, actual issue/calculation time, all three predictions and the outcome status and acquisition time.
 
-`automatic_2026_outcomes=true` in the release policy selects only the original valid live outcome linked to the selected pilot forecast. Its archived six-price window, calendar maturity and numerical result must replay before release. Failed attempts, revisions and formal outcomes cannot be automatically selected; an explicit approved outcome hash still takes precedence. For retrospective estimates, pending outcomes can be calculated from the first complete, replayed live pilot price vintage in private journal order, after the final target close. This read-only projection does not change reconstruction files or introduce prospective journal records. New releases update an open dashboard; missing acquisitions remain pending.
+`automatic_2026_outcomes=true` in the release policy selects only the original valid live outcome linked to the selected pilot forecast. Its archived six-price window, calendar maturity and numerical result must replay before release. Failed attempts, revisions and formal outcomes cannot be automatically selected; an explicit approved outcome hash still takes precedence. For retrospective estimates, pending outcomes use the earliest complete, replayed acquisition across the research and website forecast archives, after the final target close. This includes cloud prices even when no new research forecast was issued. This read-only projection does not change reconstruction files or introduce prospective journal records. New releases update an open dashboard; missing acquisitions remain pending.
 
 ## Reviewed retrospective recovery, November 28
 

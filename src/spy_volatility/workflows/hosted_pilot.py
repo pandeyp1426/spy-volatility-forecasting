@@ -148,11 +148,12 @@ def collect(root):
         (r.get("status") in {"failed", "invalid", "busy", "interrupted"} and not delayed_acquisition(r))
         or r.get("external_retention_status") == "failed" for r in results)
     issued = [r for r in results if r.get("kind") == "forecast"]
-    operational_created = operational["status"] == "forecast_created"
+    operational_created = operational.get("new_forecasts", int(operational["status"] == "forecast_created"))
     return {"status": "failed" if failed else "forecast_created" if issued or operational_created else
                     "waiting_for_prices" if waiting else "no_forecast",
             "forecast_status": results[0].get("status"), "new_forecasts": len(issued),
             "new_operational_forecasts": int(operational_created),
+            "new_operational_outcomes": operational.get("new_outcomes", 0),
             "new_outcomes": sum(r.get("kind") == "outcome" for r in results),
             "new_missing": sum(r.get("kind") == "forecast_missing" for r in results),
             "origin": issued[0]["context"]["origin"] if issued else None,

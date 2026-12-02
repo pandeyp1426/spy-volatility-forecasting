@@ -55,7 +55,7 @@ export const forecastSchema = z
     const operational = f.study === "operational";
     if (
       operational !== (f.timing === "operational") ||
-      (operational && (f.outcome_status !== "withheld" || !f.next_update_after_utc)) ||
+      (operational && (f.outcome_status === "withheld" || !f.next_update_after_utc)) ||
       (!operational && !!f.next_update_after_utc) ||
       retrospective !== (f.timing === "retrospective") ||
       (retrospective ? (!f.calculated_at_utc || !!f.issued_at_utc || !f.origin.startsWith("2026-") ||

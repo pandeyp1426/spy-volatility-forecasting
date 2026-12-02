@@ -276,7 +276,15 @@ def read_forecasts(root: Path) -> list[dict]:
     """Return verified release-policy records, newest forecast first."""
     root = Path(root).resolve()
     from spy_volatility.workflows.public_reconstructions import read_reconstructions, mature_reconstructions
-    from spy_volatility.workflows.operational_forecast import read_rows
+    from spy_volatility.workflows.operational_forecast import read_rows, read_vintages
+    def mature_recovered(rows, research_vintages=()):
+        if not auto_outcomes or not any(row["outcome_status"] == "pending" for row in rows):
+            return rows
+        # The cloud feed may be the only collector to hold the final target
+        # price. Choose the earliest verified acquisition across both archives;
+        # a later collection must never replace an already available vintage.
+        vintages = sorted([*research_vintages, *read_vintages(root)], key=lambda vintage: pd.Timestamp(vintage[1]))
+        return mature_reconstructions(rows, vintages)
     def include_operational(rows):
         # Research records retain precedence and their original classification.
         origins = {row["origin"] for row in rows}
@@ -299,7 +307,7 @@ def read_forecasts(root: Path) -> list[dict]:
             raise ValueError("Formal outcomes require a separately reviewed completed evaluation release")
         seen.add(origin)
     if not approvals and not auto:
-        return include_operational(read_reconstructions(root))
+        return include_operational(mature_recovered(read_reconstructions(root)))
     config = tomllib.loads((root / "configs/operations.toml").read_text(encoding="utf-8"))
     store = (root / config["collection"]["store"]).resolve()
     database = store / "journal.sqlite3"
@@ -317,7 +325,7 @@ def read_forecasts(root: Path) -> list[dict]:
         rows = [_release(db, root, store, config, model, identity, approval) for approval in approvals]
         reconstructed = read_reconstructions(root, {r["origin"] for r in rows})
         if auto_outcomes and any(r["outcome_status"] == "pending" for r in reconstructed):
-            reconstructed = mature_reconstructions(reconstructed, released_pilot_vintages(db, store, approvals))
+            reconstructed = mature_recovered(reconstructed, released_pilot_vintages(db, store, approvals))
         rows.extend(reconstructed)
     return include_operational(rows)
 

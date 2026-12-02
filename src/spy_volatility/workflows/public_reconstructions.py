@@ -111,7 +111,7 @@ def read_reconstructions(root: Path, excluded=()):
 def mature_reconstructions(rows, vintages):
     """Complete pending retrospective windows from replayed private vintages.
 
-    The original reconstruction is immutable. The first suitable journal
+    The original reconstruction is immutable. The first suitable verified
     vintage supplies its outcome, never a new prediction or issuance time.
     """
     result = [dict(row) for row in rows]

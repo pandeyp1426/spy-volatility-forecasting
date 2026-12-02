@@ -5,6 +5,7 @@ import pytest
 
 from test_operations import environment
 from test_pilot import prepared
+from test_operational_forecast import operational
 from spy_volatility.core.outcomes import realized_volatility
 from spy_volatility.workflows import pilot, public_reconstructions as recovery
 
@@ -129,3 +130,38 @@ def test_public_export_matures_recovery_from_replayed_later_forecast(archive):
     assert recovered["outcome"]["acquired_at_utc"] == market.instant.isoformat()
     assert recovered["calculated_at_utc"] == "2026-11-28T21:00:00+00:00"
     assert pilot.sha(directory / "recovery_record.json") == original
+
+
+def test_november_23_outcome_uses_cloud_prices_without_research_forecasts(operational, monkeypatch):
+    from spy_volatility.workflows import operational_forecast as feed, public_forecasts
+    root, clock, _ = operational
+    feed.collect(root, now=clock["instant"])
+    cloud_row, = feed.read_rows(root)
+    schedule = pilot.pilot_schedule(pd.Timestamp("2026-11-23T21:01Z"))
+    retrospective = {**cloud_row, "id": "b" * 64, "origin": "2026-11-23",
+        "study": "retrospective_2026", "timing": "retrospective",
+        "scheduled_close_utc": schedule.market_close.iloc[20].isoformat(),
+        "target_sessions": schedule.index[21:].strftime("%Y-%m-%d").tolist(),
+        "calculated_at_utc": "2026-11-28T21:00:00Z"}
+    retrospective.pop("issued_at_utc")
+    retrospective.pop("next_update_after_utc")
+    monkeypatch.setattr(recovery, "read_reconstructions", lambda *args: [retrospective])
+    policy = root / "configs/public_forecasts.toml"
+    policy.write_text('schema_version=1\nautomatic_2026_outcomes=true\n')
+    rows = public_forecasts.read_forecasts(root)
+    observed = rows[-1]
+    assert observed["origin"] == "2026-11-23" and observed["target_sessions"][-1] == "2026-12-01"
+    assert observed["outcome_status"] == "observed"
+    prices, acquired = next(feed.read_vintages(root))
+    expected = realized_volatility(prices.reindex(schedule.index[20:]), schedule.index[20:],
+        schedule.market_close.iloc[-1], pd.Timestamp(acquired))
+    assert observed["outcome"]["observed_pct"] == 100 * expected["observed_volatility"]
+    assert observed["predictions_pct"] == retrospective["predictions_pct"]
+    assert observed["calculated_at_utc"] == retrospective["calculated_at_utc"]
+    assert "issued_at_utc" not in observed
+    clock["instant"] = pd.Timestamp("2026-12-02T21:07Z")
+    feed.collect(root, now=clock["instant"])
+    assert public_forecasts.read_forecasts(root)[-1] == observed
+    policy.write_text('schema_version=1\nautomatic_2026_outcomes=false\n')
+    assert public_forecasts.read_forecasts(root)[-1]["outcome_status"] == "pending"
+    assert not (root / "artifacts/operations").exists()

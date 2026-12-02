@@ -105,6 +105,15 @@ export default function ForecastHistory({ records, selected, onSelect }: {
       {label: "Outcome status", value: point => point.record.outcome_status},
       {label: "Observed (%)", value: point => point.observed},
       {label: "Outcome acquired at (UTC)", value: point => point.record.outcome?.acquired_at_utc ?? null},
+      ...methods.map(key => ({label: methodNames[key] + " signed error (pp)",
+        value: (point: Point) => point.record.outcome?.signed_error_pp[key] ?? null})),
+      ...methods.map(key => ({label: methodNames[key] + " absolute error (pp)",
+        value: (point: Point) => point.record.outcome?.absolute_error_pp[key] ?? null})),
+      ...(["log_return", "volatility_5", "volatility_10", "volatility_20", "momentum_5"] as const)
+        .map(key => ({label: "Input " + key + " (decimal)", value: (point: Point) => point.record.predictors[key]})),
+      {label: "Input acquired at (UTC)", value: point => point.record.acquired_at_utc},
+      {label: "Model ID", value: point => point.record.model_id},
+      {label: "Forecast evidence ID", value: point => point.record.id},
     ]} />
   </section>;
 }
