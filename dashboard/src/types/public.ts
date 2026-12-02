@@ -95,6 +95,12 @@ const status = z
       missed_origins: z.array(day),
       missed_outcome_origins: z.array(day),
     }).strict().optional(),
+    forecast_service: z.object({
+      status: z.enum(["current", "waiting_for_prices"]),
+      expected_origin: day,
+      latest_origin: day.nullable(),
+      next_update_after_utc: instant,
+    }).strict().optional(),
   })
   .strict();
 export const schemas = {

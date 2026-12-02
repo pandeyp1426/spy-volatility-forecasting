@@ -82,6 +82,8 @@ test("a later publication adds a saved forecast and reveals an outcome without l
       }};
       doc.data.rows.unshift(newRecord);
     }
+    if (key === "status") doc.data.forecast_service = {status: "current", expected_origin: newRecord.origin,
+      latest_origin: newRecord.origin, next_update_after_utc: newRecord.next_update_after_utc};
     const body = JSON.stringify(doc);
     files.set(entry.file, body);
     entry.sha256 = createHash("sha256").update(body).digest("hex");
@@ -111,6 +113,20 @@ test("a later publication adds a saved forecast and reveals an outcome without l
   await page.clock.fastForward(61_000);
   await expect(page.getByText(/Waiting for a newer forecast/)).toBeVisible();
   await expect(page.locator(".ridge dd")).toHaveText("2.345%");
+});
+
+test("a provider delay shows the missing close and retains the last verified forecast", async ({page}) => {
+  const manifest = JSON.parse(readFileSync("public/data/manifest.json", "utf8"));
+  const status = JSON.parse(readFileSync("public/data/status.json", "utf8"));
+  status.data.forecast_service = {status: "waiting_for_prices", expected_origin: latest.target_sessions[0],
+    latest_origin: latest.origin, next_update_after_utc: latest.target_sessions[1] + "T21:05:00Z"};
+  const body = JSON.stringify(status);
+  manifest.datasets.status.sha256 = createHash("sha256").update(body).digest("hex");
+  await page.route("**/data/manifest.json", route => route.fulfill({json: manifest}));
+  await page.route("**/data/status.json", route => route.fulfill({contentType: "application/json", body}));
+  await page.goto("./");
+  await expect(page.getByText(/Waiting for verified prices for/)).toBeVisible();
+  await expect(page.locator(".ridge dd")).toHaveText(latest.predictions_pct.ridge.toFixed(3) + "%");
 });
 
 test("recovered dates fill the selector without the missing-session panel or altered issue times", async ({page}) => {

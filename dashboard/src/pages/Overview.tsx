@@ -1,5 +1,6 @@
 import { lazy, Suspense, useState } from "react";
 import { useForecasts } from "../services/forecasts";
+import { useDataset } from "../services/data";
 import { ForecastReport } from "../models/ForecastReport";
 import { eastern, session } from "../services/format";
 import { MarketQuote } from "../components/MarketQuote";
@@ -11,11 +12,13 @@ const ForecastBreakdown = lazy(() => import("../components/Forecast").then(modul
 
 export default function Overview() {
   const forecasts = useForecasts();
+  const service = useDataset("status").data?.forecast_service;
   const [selected, setSelected] = useState("");
   const [detailsOpen, setDetailsOpen] = useState(false);
   const rows = forecasts.data?.rows ?? [];
   const row = rows.find(record => record.id === selected) ?? rows[0];
   const report = row && new ForecastReport(row);
+  const nextUpdate = service?.next_update_after_utc ?? row?.next_update_after_utc;
   return (
     <>
       <MarketQuote />
@@ -35,10 +38,12 @@ export default function Overview() {
             {session(row.target_sessions[0])} – {session(row.target_sessions[4])}, {row.target_sessions[4].slice(0, 4)}
           </p>
           <p className="definition">Expected standard deviation of daily returns across this window.</p>
-          {row.next_update_after_utc && <p className="stamp" role="status">
-            {Date.now() > Date.parse(row.next_update_after_utc)
+          {nextUpdate && row.id === rows[0].id && <p className="stamp" role="status">
+            {service?.status === "waiting_for_prices"
+              ? `Waiting for verified prices for ${session(service.expected_origin)}, ${service.expected_origin.slice(0, 4)}. Showing the latest available forecast.`
+              : Date.now() > Date.parse(nextUpdate)
               ? "Waiting for a newer forecast. Showing the latest verified window."
-              : `Next automatic update after ${eastern(row.next_update_after_utc)}.`}
+              : `Next automatic update after ${eastern(nextUpdate)}.`}
             {" "}This page checks for updates every minute.
           </p>}
           <dl className="estimates">

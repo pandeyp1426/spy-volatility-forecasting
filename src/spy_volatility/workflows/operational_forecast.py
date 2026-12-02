@@ -20,6 +20,33 @@ ARCHIVE = Path("artifacts/operational_forecasts")
 METHODS = {"ridge": "ridge", "hv5": "baseline_5", "hv20": "baseline"}
 
 
+def service_status(rows, *, now=None):
+    schedule = pilot.pilot_schedule(now or datetime.now(timezone.utc))
+    expected = schedule.index[20].date().isoformat()
+    latest = max((row["origin"] for row in rows), default=None)
+    return {"status": "current" if latest == expected else "waiting_for_prices",
+            "expected_origin": expected, "latest_origin": latest,
+            "next_update_after_utc": (schedule.market_close.iloc[21] + pd.Timedelta(minutes=5)).isoformat()}
+
+
+def _waiting_for_prices(record, origin):
+    error = record.get("error", {})
+    if error.get("type") == "DownloadError":
+        return True
+    audit_path = Path(record["output_dir"]) / "data_audit.json"
+    if error.get("type") != "DataAuditError" or not audit_path.is_file():
+        return False
+    audit = json.loads(audit_path.read_bytes())
+    delayed = set(audit.get("missing_price_dates", []) + audit.get("missing_sessions", []))
+    allowed = {"Missing adjusted prices are present.", "Nonfinite adjusted prices are present.",
+               "Expected exchange trading sessions are missing."}
+    # Only the not-yet-available final session is a routine provider delay.
+    # Historical gaps, infinity, nonpositive prices and other audit defects fail.
+    return (bool(delayed) and all(day[:10] == origin for day in delayed)
+            and set(audit["errors"]).issubset(allowed)
+            and set(audit.get("nonfinite_price_dates", [])).issubset(delayed))
+
+
 def _index(root):
     path = root / ARCHIVE / "index.json"
     if not path.exists():
@@ -92,7 +119,8 @@ def collect(root: Path, *, now=None) -> dict:
             return {"status": "already_recorded", "origin": origin, "issued_at_utc": row["issued_at_utc"]}
         record = pilot.run_pilot(config_path)
         if record["status"] != "success":
-            return {"status": "failed", "origin": origin, "error": record.get("error")}
+            state = "waiting_for_prices" if _waiting_for_prices(record, origin) else "failed"
+            return {"status": state, "origin": origin, "error": record.get("error")}
         # Selection happens again inside acquisition. A close crossed just before
         # that selection legitimately produces the newer origin, never a backfill.
         origin = record["forecast"]["forecast_session"]

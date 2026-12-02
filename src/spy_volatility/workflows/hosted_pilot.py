@@ -140,11 +140,17 @@ def collect(root):
     results = (ops.execute("pilot-cycle") if datetime.now(timezone.utc) < datetime(2027, 1, 2, tzinfo=timezone.utc)
                else [{"status": "pilot_collection_complete"}])
     operational = operational_forecast.collect(root)
-    failed = operational["status"] == "failed" or any(r.get("status") in {"failed", "invalid", "busy", "interrupted"}
-                 or r.get("external_retention_status") == "failed" for r in results)
+    waiting = operational["status"] == "waiting_for_prices"
+    def delayed_acquisition(record):
+        return (waiting and record.get("kind") == "attempt_failed"
+                and record.get("error", {}).get("type") in {"DownloadError", "DataAuditError"})
+    failed = operational["status"] == "failed" or any(
+        (r.get("status") in {"failed", "invalid", "busy", "interrupted"} and not delayed_acquisition(r))
+        or r.get("external_retention_status") == "failed" for r in results)
     issued = [r for r in results if r.get("kind") == "forecast"]
     operational_created = operational["status"] == "forecast_created"
-    return {"status": "failed" if failed else "forecast_created" if issued or operational_created else "no_forecast",
+    return {"status": "failed" if failed else "forecast_created" if issued or operational_created else
+                    "waiting_for_prices" if waiting else "no_forecast",
             "forecast_status": results[0].get("status"), "new_forecasts": len(issued),
             "new_operational_forecasts": int(operational_created),
             "new_outcomes": sum(r.get("kind") == "outcome" for r in results),
@@ -165,13 +171,16 @@ def release(root, *, only_changed=False):
     if only_changed:
         rows = read_forecasts(root)
         coverage = read_coverage(root)
+        from spy_volatility.workflows.operational_forecast import service_status
+        service = service_status(rows)
         try:
             with urlopen(PUBLISHED, timeout=15) as response:
                 published = json.load(response)
             with urlopen(PUBLISHED.replace("forecasts.json", "status.json"), timeout=15) as response:
                 status = json.load(response)
             if (published.get("dataset") == "forecasts" and published.get("data", {}).get("rows") == rows
-                    and status.get("data", {}).get("collection") == coverage):
+                    and status.get("data", {}).get("collection") == coverage
+                    and status.get("data", {}).get("forecast_service") == service):
                 return False
         except (URLError, TimeoutError, ValueError):
             pass  # Initial deployment or an unavailable site. Rebuild from verified evidence.

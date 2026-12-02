@@ -52,27 +52,45 @@ def test_hosted_tick_cannot_initialize_a_missing_or_empty_journal(tmp_path):
         hosted.verify(tmp_path)
 
 
-@pytest.mark.parametrize(("mode", "expected"), [("current", False), ("old", True), ("unreachable", True)])
+@pytest.mark.parametrize(("mode", "expected"), [("current", False), ("old", True), ("unreachable", True), ("status", True)])
 def test_retry_compares_the_deployed_rows_before_publishing(tmp_path, monkeypatch, mode, expected):
-    rows = [{"id": "verified"}]
+    from spy_volatility.workflows import operational_forecast
+    rows = [{"id": "verified", "origin": "2026-11-30"}]
     exported = []
     monkeypatch.setattr(hosted, "read_forecasts", lambda root: rows)
     coverage = {"missed_origins": [], "missed_outcome_origins": []}
     monkeypatch.setattr(hosted, "read_coverage", lambda root: coverage)
     monkeypatch.setattr(hosted.public_export, "export", exported.append)
+    service = {"status": "current"}
+    monkeypatch.setattr(operational_forecast, "service_status", lambda rows: service)
 
     def fetch(url, timeout):
         if url.endswith("status.json"):
-            return BytesIO(json.dumps({"data": {"collection": coverage}}).encode())
+            return BytesIO(json.dumps({"data": {"collection": coverage,
+                "forecast_service": {} if mode == "status" else service}}).encode())
         assert url == hosted.PUBLISHED
         if mode == "unreachable":
             raise URLError("offline")
-        data = {"dataset": "forecasts", "data": {"rows": rows if mode == "current" else []}}
+        data = {"dataset": "forecasts", "data": {"rows": rows if mode in ("current", "status") else []}}
         return BytesIO(json.dumps(data).encode())
 
     monkeypatch.setattr(hosted, "urlopen", fetch)
     assert hosted.release(tmp_path, only_changed=True) is expected
     assert exported == ([tmp_path] if expected else [])
+
+
+@pytest.mark.parametrize("error,expected", [("DataAuditError", "waiting_for_prices"), ("ValueError", "failed")])
+def test_provider_delay_can_publish_status_but_integrity_failures_still_stop_release(tmp_path, monkeypatch, error, expected):
+    from spy_volatility.workflows import operational_forecast
+    monkeypatch.setattr(hosted, "restored_operations", lambda root: SimpleNamespace(execute=lambda action: [
+        {"kind": "attempt_failed", "status": "invalid", "error": {"type": error}}]))
+    monkeypatch.setattr(operational_forecast, "collect", lambda root: {"status": "waiting_for_prices"})
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 12, 1, tzinfo=timezone.utc)
+    monkeypatch.setattr(hosted, "datetime", Clock)
+    assert hosted.collect(tmp_path)["status"] == expected
 
 
 def test_handoff_preserves_the_remote_journal_prefix(tmp_path, monkeypatch):

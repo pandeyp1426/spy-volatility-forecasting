@@ -85,10 +85,34 @@ def test_bad_download_keeps_previous_release_and_recovers_on_retry(operational, 
     download = data.yf.download
     clock["instant"] = pd.Timestamp("2026-12-02T21:07Z")
     monkeypatch.setattr(data.yf, "download", lambda **kwargs: pd.DataFrame())
-    assert feed.collect(root, now=clock["instant"])["status"] == "failed"
+    assert feed.collect(root, now=clock["instant"])["status"] == "waiting_for_prices"
     assert index.read_bytes() == before
     monkeypatch.setattr(data.yf, "download", download)
     assert feed.collect(root, now=clock["instant"])["status"] == "forecast_created"
+
+
+@pytest.mark.parametrize("position,expected", [(-1, "waiting_for_prices"), (-2, "failed")])
+def test_missing_latest_price_waits_but_historical_gaps_still_fail(operational, monkeypatch, position, expected):
+    root, clock, _ = operational
+    feed.collect(root, now=clock["instant"])
+    index = root / feed.ARCHIVE / "index.json"
+    before = index.read_bytes()
+    download = data.yf.download
+    clock["instant"] = pd.Timestamp("2026-12-02T21:07Z")
+    def incomplete(**kwargs):
+        frame = download(**kwargs)
+        frame.iloc[position, frame.columns.get_loc("Adj Close")] = float("nan")
+        return frame
+    monkeypatch.setattr(data.yf, "download", incomplete)
+    result = feed.collect(root, now=clock["instant"])
+    assert result["status"] == expected
+    assert index.read_bytes() == before
+    state = feed.service_status(feed.read_rows(root), now=clock["instant"])
+    assert state["status"] == "waiting_for_prices"
+    assert state["latest_origin"] == "2026-12-01" and state["expected_origin"] == "2026-12-02"
+    monkeypatch.setattr(data.yf, "download", download)
+    assert feed.collect(root, now=clock["instant"])["status"] == "forecast_created"
+    assert feed.service_status(feed.read_rows(root), now=clock["instant"])["status"] == "current"
 
 
 @pytest.mark.parametrize("difference,accepted", [(1e-14, True), (0.01, False)])

@@ -15,6 +15,11 @@ the latest completed close and the next five trading sessions, including holiday
 early closes and year boundaries. Delayed runs retain their actual issue time;
 they do not backdate forecasts. A retry reuses the original successful record for
 that origin. Failed downloads keep the previous release and retry automatically.
+An unavailable response or a missing price for only the latest completed session
+is reported as `waiting_for_prices`. This keeps publication available for verified
+history and a visible waiting status. Historical price gaps, nonpositive prices,
+changed evidence and replay failures still stop the release. No missing price is
+filled and unadjusted prices are never substituted for adjusted prices.
 
 Operational evidence lives in `artifacts/operational_forecasts` in the private
 evidence repository. It uses the existing frozen model and independent verification,
@@ -27,7 +32,9 @@ not evaluated by this feed.
 
 The production page checks releases every minute and updates the default latest
 forecast automatically. An operational forecast shows its next expected update
-and a waiting message if that time passes. On weekends and holidays the most recent
+and a waiting message if that time passes. The service status also identifies a
+completed close whose verified prices are still unavailable, including when no
+operational forecast has yet been published. On weekends and holidays the most recent
 completed-session forecast stays visible. The target is one volatility estimate
 over five trading sessions, not five separate daily price predictions.
 
