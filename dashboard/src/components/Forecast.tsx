@@ -18,12 +18,14 @@ import {
 import { methods, methodNames, type Forecast } from "../types/public";
 import { ForecastReport, type ComparisonMetric } from "../models/ForecastReport";
 export const timingLabels = {
+  operational: "Actual issue time",
   historical_manual_pilot: "Historical manual pilot",
   local_on_time: "Locally on time",
   late: "Late diagnostic",
   retrospective: "Retrospective estimate",
 };
 export const studyLabels = {
+  operational: "Daily website forecasts",
   manual_pilot_2026: "November 11 manual pilot",
   pilot_2026: "2026 operational pilots",
   formal_2027: "Formal 2027 study",

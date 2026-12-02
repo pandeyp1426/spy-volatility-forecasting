@@ -1,5 +1,47 @@
 # Forecast collection and operations
 
+## Continuous cloud website forecasts (December 1 update)
+
+The website now has a separate operational feed configured in
+`configs/operational.toml`. GitHub Actions collects the latest completed NYSE
+session, checkpoints the original evidence privately, replays the calculation,
+builds and checks the website, and deploys Pages automatically. The PC and its
+Windows tasks are not needed. Keep `PILOT_HOSTED=true` and leave `PILOT_WRITER`
+unset or set to `github`.
+
+Hourly attempts run at minute 17 throughout the year, with additional attempts at
+minutes 7 and 37 during 17:00–23:59 UTC on weekdays. The exchange calendar chooses
+the latest completed close and the next five trading sessions, including holidays,
+early closes and year boundaries. Delayed runs retain their actual issue time;
+they do not backdate forecasts. A retry reuses the original successful record for
+that origin. Failed downloads keep the previous release and retry automatically.
+
+Operational evidence lives in `artifacts/operational_forecasts` in the private
+evidence repository. It uses the existing frozen model and independent verification,
+without writing to the research journal, fitting a model, or acquiring/publishing
+study outcomes. Approved research forecasts take precedence for an identical origin.
+The operational feed fills missing origins and continues after the December 23
+pilot cutoff. Formal 2027 issuance, external retention and outcome embargo rules
+are unchanged. Operational rows are explicitly labelled and their outcomes are
+not evaluated by this feed.
+
+The production page checks releases every minute and updates the default latest
+forecast automatically. An operational forecast shows its next expected update
+and a waiting message if that time passes. On weekends and holidays the most recent
+completed-session forecast stays visible. The target is one volatility estimate
+over five trading sessions, not five separate daily price predictions.
+
+After checks pass, the workflow also commits only the verified public JSON snapshot
+using `GITHUB_TOKEN`. This keeps fresh clones current and avoids GitHub's 60-day
+inactivity cutoff without recursively launching another workflow. Private evidence
+never enters the public commit.
+
+GitHub schedules can still be delayed or dropped, and provider outages can postpone
+an update; these retries do not create a strict wall-clock availability guarantee.
+See [GitHub's schedule limitations](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule).
+The earlier Windows handoff instructions below are an optional alternative, not the
+active requirement for this cloud feed. Do not activate a second evidence writer.
+
 ## Saved forecast chart and visible outcomes
 
 The dashboard archives every published forecast window in an interactive volatility chart. Predictions and realized volatility are aligned to the fifth target session; the forecast card and chart identify pending, observed and embargoed outcomes. The underlying private journal retains original predictions across future releases. CSV export includes origin, target window, record type, actual issue/calculation time, all three predictions and the outcome status and acquisition time.

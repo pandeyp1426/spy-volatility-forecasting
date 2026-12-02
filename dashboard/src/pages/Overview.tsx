@@ -21,7 +21,8 @@ export default function Overview() {
       <MarketQuote />
       <section className="forecast-card" aria-labelledby="forecast-title">
         <header className="research-head">
-          <h2 id="forecast-title">Five-session {row?.timing === "retrospective" ? "estimate" : "forecast"}</h2>
+          <h2 id="forecast-title">{row?.study === "operational" ? "Next five trading sessions" :
+            `Five-session ${row?.timing === "retrospective" ? "estimate" : "forecast"}`}</h2>
           {rows.length > 1 && <label className="record-select">Forecast origin
             <select value={rows.some(record => record.id === selected) ? selected : ""} onChange={e => setSelected(e.target.value)}>
               <option value="">Latest · {rows[0].origin}</option>
@@ -34,6 +35,12 @@ export default function Overview() {
             {session(row.target_sessions[0])} – {session(row.target_sessions[4])}, {row.target_sessions[4].slice(0, 4)}
           </p>
           <p className="definition">Expected standard deviation of daily returns across this window.</p>
+          {row.next_update_after_utc && <p className="stamp" role="status">
+            {Date.now() > Date.parse(row.next_update_after_utc)
+              ? "Waiting for a newer forecast. Showing the latest verified window."
+              : `Next automatic update after ${eastern(row.next_update_after_utc)}.`}
+            {" "}This page checks for updates every minute.
+          </p>}
           <dl className="estimates">
             {report.estimates.map(({method, label, percent}) => (
               <div key={method} className={method}><dt>{label}</dt><dd>{percent.toFixed(3)}%</dd></div>

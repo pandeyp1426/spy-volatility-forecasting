@@ -65,7 +65,10 @@ def run(root, state, gh, command=None):
                 raise ValueError("Private journal histories diverged or local evidence is unpublished; preserve both for review")
             command(*git, "merge", "--ff-only", "origin/main")
         def checkpoint():
-            command(*git, "add", "--", "artifacts/operations/journal.sqlite3", "artifacts/operations/pilot_2026")
+            paths = ["artifacts/operations/journal.sqlite3", "artifacts/operations/pilot_2026"]
+            if (state / "artifacts/operational_forecasts").exists():
+                paths.append("artifacts/operational_forecasts")
+            command(*git, "add", "--", *paths)
             if command(*git, "diff", "--cached", "--name-only"):
                 command(*git, "-c", "user.name=pilot-collector", "-c",
                         "user.email=pilot-collector@users.noreply.github.com", "commit", "-q", "-m",

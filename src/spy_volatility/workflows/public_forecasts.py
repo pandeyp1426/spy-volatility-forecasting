@@ -276,6 +276,12 @@ def read_forecasts(root: Path) -> list[dict]:
     """Return verified release-policy records, newest forecast first."""
     root = Path(root).resolve()
     from spy_volatility.workflows.public_reconstructions import read_reconstructions, mature_reconstructions
+    from spy_volatility.workflows.operational_forecast import read_rows
+    def include_operational(rows):
+        # Research records retain precedence and their original classification.
+        origins = {row["origin"] for row in rows}
+        rows = [*rows, *(row for row in read_rows(root) if row["origin"] not in origins)]
+        return sorted(rows, key=lambda row: row["origin"], reverse=True)
     release = tomllib.loads((root / "configs/public_forecasts.toml").read_text(encoding="utf-8"))
     auto = release.get("automatic_2026_pilots", False)
     auto_outcomes = release.get("automatic_2026_outcomes", False)
@@ -293,7 +299,7 @@ def read_forecasts(root: Path) -> list[dict]:
             raise ValueError("Formal outcomes require a separately reviewed completed evaluation release")
         seen.add(origin)
     if not approvals and not auto:
-        return sorted(read_reconstructions(root), key=lambda row: row["origin"], reverse=True)
+        return include_operational(read_reconstructions(root))
     config = tomllib.loads((root / "configs/operations.toml").read_text(encoding="utf-8"))
     store = (root / config["collection"]["store"]).resolve()
     database = store / "journal.sqlite3"
@@ -313,7 +319,7 @@ def read_forecasts(root: Path) -> list[dict]:
         if auto_outcomes and any(r["outcome_status"] == "pending" for r in reconstructed):
             reconstructed = mature_reconstructions(reconstructed, released_pilot_vintages(db, store, approvals))
         rows.extend(reconstructed)
-    return sorted(rows, key=lambda r: r["origin"], reverse=True)
+    return include_operational(rows)
 
 
 def read_coverage(root: Path) -> dict:

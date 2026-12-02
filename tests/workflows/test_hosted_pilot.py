@@ -1,4 +1,5 @@
 from io import BytesIO
+from datetime import datetime, timezone
 import json
 import sqlite3
 from types import SimpleNamespace
@@ -8,6 +9,28 @@ import pytest
 
 from spy_volatility.workflows import hosted_pilot as hosted
 from spy_volatility.infrastructure.forecast_store import ForecastStore
+
+
+@pytest.mark.parametrize("year,maintenance", [(2026, True), (2027, False), (2028, False)])
+def test_cloud_feed_continues_after_pilot_without_activating_formal_collection(tmp_path, monkeypatch, year, maintenance):
+    from spy_volatility.workflows import operational_forecast
+    calls = []
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(year, 12, 1, tzinfo=timezone.utc)
+    def execute(action):
+        calls.append(action)
+        return [{"status": "outside_issue_window"}]
+    monkeypatch.setattr(hosted, "datetime", Clock)
+    monkeypatch.setattr(hosted, "restored_operations", lambda root: SimpleNamespace(execute=execute))
+    monkeypatch.setattr(operational_forecast, "collect", lambda root: {
+        "status": "forecast_created", "origin": f"{year}-11-30"})
+    result = hosted.collect(tmp_path)
+    assert calls == (["pilot-cycle"] if maintenance else [])
+    assert result["status"] == "forecast_created"
+    assert result["new_operational_forecasts"] == 1
+    assert result["new_forecasts"] == 0
 
 
 def test_hosted_tick_cannot_initialize_a_missing_or_empty_journal(tmp_path):

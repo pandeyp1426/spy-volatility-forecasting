@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 from contextlib import closing
+from datetime import datetime, timezone
 import json
 from pathlib import Path
 import shutil
@@ -135,16 +136,22 @@ def restored_operations(root):
 
 def collect(root):
     ops = restored_operations(root)
-    results = ops.execute("pilot-cycle")
-    failed = any(r.get("status") in {"failed", "invalid", "busy", "interrupted"}
+    from spy_volatility.workflows import operational_forecast
+    results = (ops.execute("pilot-cycle") if datetime.now(timezone.utc) < datetime(2027, 1, 2, tzinfo=timezone.utc)
+               else [{"status": "pilot_collection_complete"}])
+    operational = operational_forecast.collect(root)
+    failed = operational["status"] == "failed" or any(r.get("status") in {"failed", "invalid", "busy", "interrupted"}
                  or r.get("external_retention_status") == "failed" for r in results)
     issued = [r for r in results if r.get("kind") == "forecast"]
-    return {"status": "failed" if failed else "forecast_created" if issued else "no_forecast",
+    operational_created = operational["status"] == "forecast_created"
+    return {"status": "failed" if failed else "forecast_created" if issued or operational_created else "no_forecast",
             "forecast_status": results[0].get("status"), "new_forecasts": len(issued),
+            "new_operational_forecasts": int(operational_created),
             "new_outcomes": sum(r.get("kind") == "outcome" for r in results),
             "new_missing": sum(r.get("kind") == "forecast_missing" for r in results),
             "origin": issued[0]["context"]["origin"] if issued else None,
-            "issued_at_utc": issued[0]["issued_at_utc"] if issued else None}
+            "issued_at_utc": issued[0]["issued_at_utc"] if issued else None,
+            "operational": operational}
 
 
 def verify(root):

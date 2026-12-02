@@ -2,6 +2,7 @@ import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import type { Forecast } from "../src/types/public";
+import { outcomeLabel } from "../src/components/ForecastOutcome";
 
 const approved: Forecast[] = JSON.parse(readFileSync("public/data/forecasts.json", "utf8")).data.rows;
 const latest = approved[0];
@@ -11,8 +12,8 @@ test("saved volatility chart selects windows, filters outcomes and exports the a
   await page.goto("./");
   const history = page.getByRole("region", {name: "Forecast history & outcomes"});
   const outcome = page.getByRole("group", {name: "Selected forecast outcome"});
-  await expect(history.getByText(/12 saved windows/)).toBeVisible();
-  await expect(outcome.getByText("Pending", {exact: true})).toBeVisible();
+  await expect(history.getByText(new RegExp(`^${approved.length} saved windows`))).toBeVisible();
+  await expect(outcome.getByText(outcomeLabel(latest), {exact: true})).toBeVisible();
   await expect(history.locator(".recharts-line-curve")).toHaveCount(4);
   await history.locator(".recharts-line-dots circle").first().click();
   await expect(history.getByLabel("Inspect saved forecast")).toHaveValue(approved.at(-1)!.id);
@@ -23,21 +24,31 @@ test("saved volatility chart selects windows, filters outcomes and exports the a
   await expect(outcome.getByText(`Observed · ${observed.outcome!.observed_pct.toFixed(3)}%`, {exact: true})).toBeVisible();
   await expect(page.locator(".ridge dd")).toHaveText(observed.predictions_pct.ridge.toFixed(3) + "%");
   await history.getByLabel("History outcome filter").selectOption("pending");
-  await expect(history.locator(".recharts-line-curve")).toHaveCount(2);
+  const pendingRows = approved.filter(row => row.outcome_status === "pending");
+  const latestPending = pendingRows[0];
+  await expect(history.locator(".recharts-line-curve")).toHaveCount(pendingRows.length > 1 ? 2 : 0);
   await history.getByText("Data table", {exact: true}).click();
-  await expect(history.getByRole("cell", {name: "pending", exact: true})).toHaveCount(5);
-  await expect(history.getByRole("cell", {name: "2026-12-04", exact: true})).toBeVisible();
+  for (let offset = 0; offset < Math.max(1, pendingRows.length); offset += 12) {
+    await expect(history.getByRole("cell", {name: "pending", exact: true}))
+      .toHaveCount(Math.min(12, Math.max(0, pendingRows.length - offset)));
+    if (offset + 12 < pendingRows.length) await history.getByRole("button", {name: "Next", exact: true}).click();
+  }
+  if (latestPending) await expect(history.getByRole("cell",
+    {name: latestPending.target_sessions.at(-1)!, exact: true}).first()).toBeVisible();
   await history.getByLabel("History outcome filter").selectOption("withheld");
-  await expect(history.getByText("No saved windows match this outcome status.")).toBeVisible();
+  const withheldRows = approved.filter(row => row.outcome_status === "withheld");
+  if (!withheldRows.length) await expect(history.getByText("No saved windows match this outcome status.")).toBeVisible();
+  else await expect(history.getByRole("cell", {name: "withheld", exact: true}).first()).toBeVisible();
   await history.getByLabel("History outcome filter").selectOption("all");
   const downloadPromise = page.waitForEvent("download");
   await history.getByRole("button", {name: "Download saved-volatility-forecasts as CSV"}).click();
   const download = await downloadPromise;
   const csv = readFileSync((await download.path())!, "utf8");
-  expect(csv.split("\r\n")).toHaveLength(13);
+  expect(csv.split("\r\n")).toHaveLength(approved.length + 1);
   expect(csv).toContain('"Calculated at (UTC)"');
-  expect(csv).toContain('"2026-11-27"');
-  expect(csv).toContain('"pending","",""');
+  expect(csv).toContain(`\r\n"${latest.origin}",`);
+  if (pendingRows.length) expect(csv).toContain('"pending","",""');
+  if (withheldRows.length) expect(csv).toContain('"withheld","",""');
   await history.getByLabel("Inspect saved forecast").selectOption(latest.id);
   await page.screenshot({path: info.outputPath("forecast-history-desktop.png"), fullPage: true});
   await page.setViewportSize({width: 375, height: 812});
@@ -47,20 +58,27 @@ test("saved volatility chart selects windows, filters outcomes and exports the a
 
 test("a later publication adds a saved forecast and reveals an outcome without losing earlier predictions", async ({page}) => {
   const manifest = JSON.parse(readFileSync("public/data/manifest.json", "utf8"));
-  manifest.generated_at = "2026-12-04T21:30:00Z";
+  manifest.generated_at = new Date(Date.parse(manifest.generated_at) + 3_600_000).toISOString();
   const files = new Map<string, string>();
-  const newRecord: Forecast = {...latest, id: "a".repeat(64), origin: "2026-11-30",
-    target_sessions: ["2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04", "2026-12-07"],
-    study: "pilot_2026", timing: "local_on_time", calculated_at_utc: undefined,
-    issued_at_utc: "2026-11-30T21:05:00Z", acquired_at_utc: "2026-11-30T21:04:00Z",
-    scheduled_close_utc: "2026-11-30T21:00:00Z", outcome_status: "pending", outcome: undefined};
+  const nextOrigin = latest.target_sessions[0];
+  const extraTarget = new Date(latest.target_sessions[4] + "T12:00:00Z");
+  do { extraTarget.setUTCDate(extraTarget.getUTCDate() + 1); } while ([0, 6].includes(extraTarget.getUTCDay()));
+  const newRecord: Forecast = {...latest, id: "a".repeat(64), origin: nextOrigin,
+    target_sessions: [...latest.target_sessions.slice(1), extraTarget.toISOString().slice(0, 10)],
+    study: "operational", timing: "operational", calculated_at_utc: undefined,
+    next_update_after_utc: latest.target_sessions[1] + "T21:05:00Z",
+    issued_at_utc: nextOrigin + "T21:07:00Z", acquired_at_utc: nextOrigin + "T21:06:00Z",
+    scheduled_close_utc: nextOrigin + "T21:00:00Z", outcome_status: "withheld", outcome: undefined,
+    predictions_pct: {...latest.predictions_pct, ridge: 2.345}};
+  const resolved = approved.find(row => row.study !== "operational" && row.origin.startsWith("2026-"))!;
   for (const [key, entry] of Object.entries(manifest.datasets) as [string, {file: string; sha256: string}][]) {
     const doc = JSON.parse(readFileSync("public/data/" + entry.file, "utf8"));
     doc.generated_at = manifest.generated_at;
     if (key === "forecasts") {
-      doc.data.rows[0] = {...latest, outcome_status: "observed", outcome: {
+      const resolvedIndex = doc.data.rows.findIndex((row: Forecast) => row.id === resolved.id);
+      doc.data.rows[resolvedIndex] = {...resolved, outcome_status: "observed", outcome: {
         observed_pct: 0, acquired_at_utc: "2026-12-04T21:20:00Z",
-        signed_error_pp: latest.predictions_pct, absolute_error_pp: latest.predictions_pct,
+        signed_error_pp: resolved.predictions_pct, absolute_error_pp: resolved.predictions_pct,
       }};
       doc.data.rows.unshift(newRecord);
     }
@@ -72,30 +90,39 @@ test("a later publication adds a saved forecast and reveals an outcome without l
   let updated = false;
   await page.route("**/data/*.json", route => updated ? route.fulfill({contentType: "application/json",
     body: files.get(new URL(route.request().url()).pathname.split("/").pop()!)}) : route.continue());
-  await page.clock.install();
+  await page.clock.install({time: new Date(newRecord.issued_at_utc!)});
   await page.goto("./");
   const history = page.getByRole("region", {name: "Forecast history & outcomes"});
-  await expect(history.getByText(/12 saved windows/)).toBeVisible();
+  await expect(history.getByText(new RegExp(`^${approved.length} saved windows`))).toBeVisible();
   updated = true;
   await page.clock.fastForward(61_000);
-  await expect(history.getByText(/13 saved windows/)).toBeVisible();
-  await history.getByLabel("Inspect saved forecast").selectOption(latest.id);
+  await expect(history.getByText(new RegExp(`^${approved.length + 1} saved windows`))).toBeVisible();
+  await expect(page.getByRole("heading", {name: "Next five trading sessions", exact: true})).toBeVisible();
+  await expect(page.locator(".ridge dd")).toHaveText("2.345%");
+  await expect(page.getByText(/Next automatic update after/)).toBeVisible();
+  await history.getByLabel("Inspect saved forecast").selectOption(resolved.id);
   await expect(page.getByRole("group", {name: "Selected forecast outcome"}).getByText("Observed · 0.000%", {exact: true})).toBeVisible();
-  await expect(page.locator(".ridge dd")).toHaveText(latest.predictions_pct.ridge.toFixed(3) + "%");
-  await expect(history.getByLabel("Inspect saved forecast").locator("option")).toHaveCount(13);
+  await expect(page.locator(".ridge dd")).toHaveText(resolved.predictions_pct.ridge.toFixed(3) + "%");
+  await expect(history.getByLabel("Inspect saved forecast").locator("option")).toHaveCount(approved.length + 1);
   await page.reload();
-  await expect(history.getByText(/13 saved windows/)).toBeVisible();
-  await expect(page.getByRole("group", {name: "Selected forecast outcome"}).getByText("Pending", {exact: true})).toBeVisible();
+  await expect(history.getByText(new RegExp(`^${approved.length + 1} saved windows`))).toBeVisible();
+  await expect(page.getByRole("group", {name: "Selected forecast outcome"}).getByText("Not evaluated", {exact: true})).toBeVisible();
+  await page.clock.setSystemTime(new Date(Date.parse(newRecord.next_update_after_utc!) + 60_000));
+  await page.clock.fastForward(61_000);
+  await expect(page.getByText(/Waiting for a newer forecast/)).toBeVisible();
+  await expect(page.locator(".ridge dd")).toHaveText("2.345%");
 });
 
 test("recovered dates fill the selector without the missing-session panel or altered issue times", async ({page}) => {
   await page.goto("./");
   await expect(page.getByText(/pilot sessions have no on-time forecast/)).toHaveCount(0);
-  await expect(page.getByText(/Retrospective estimate.*Calculated/)).toBeVisible();
   const selector = page.getByLabel("Forecast origin");
   for (const day of ["12", "13", "16", "17", "18", "19", "20", "23", "24", "25", "27"])
     await expect(selector.locator("option").filter({hasText: `2026-11-${day}`})).toHaveCount(1);
   await expect(page.locator(".ridge dd")).toHaveText(latest.predictions_pct.ridge.toFixed(3) + "%");
+  const retrospective = approved.find(row => row.study === "retrospective_2026")!;
+  await selector.selectOption(retrospective.id === latest.id ? "" : retrospective.id);
+  await expect(page.locator(".stamp").filter({hasText: /Retrospective estimate.*Calculated/})).toBeVisible();
   const original = approved.find(row => row.origin === "2026-11-20")!;
   await selector.selectOption(original.id);
   await expect(page.locator(".stamp").filter({hasText: /Late pilot.*Issued/})).toBeVisible();

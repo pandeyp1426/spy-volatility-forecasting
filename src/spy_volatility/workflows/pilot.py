@@ -26,6 +26,7 @@ from spy_volatility.core.models import FEATURE_COLUMNS
 from spy_volatility.core.research import build_predictors
 from spy_volatility.infrastructure.provenance import copy_source, source_hashes
 from spy_volatility.verification.pilot import verify_pilot
+from spy_volatility.verification.base import ATOL, RTOL
 from spy_volatility.workflows.prospective import predict_frozen, validate_protocol
 
 
@@ -263,7 +264,7 @@ def run_pilot(config_path: str | Path) -> dict:
     return record
 
 
-def replay(output: str | Path, *, bundle: Path | None = None) -> dict:
+def replay(output: str | Path, *, bundle: Path | None = None, tolerate_ridge_roundoff=False) -> dict:
     """Read-only recomputation, retaining the original acquisition and creation times."""
     output = Path(output).resolve()
     record = json.loads((output / "pilot_record.json").read_text(encoding="utf-8"))
@@ -287,6 +288,16 @@ def replay(output: str | Path, *, bundle: Path | None = None) -> dict:
     if metadata != record["data"]:
         raise ValueError("Saved data provenance differs")
     result, verification, _ = calculate(prices, model, schedule)
+    if tolerate_ridge_roundoff:
+        # Cloud workers can use different BLAS kernels. Preserve issued values;
+        # only the two Ridge dot products may differ within the verifier tolerance.
+        predictions = result["predictions"].copy()
+        for key in ("ridge", "ridge_raw"):
+            issued = record["forecast"]["predictions"].get(key)
+            if type(issued) not in (int, float) or not np.isclose(predictions[key], issued, rtol=RTOL, atol=ATOL):
+                raise ValueError("Recomputed forecast differs from original record")
+            predictions[key] = issued
+        result = {**result, "predictions": predictions}
     if result != record["forecast"]:
         raise ValueError("Recomputed forecast differs from original record")
     created = pd.Timestamp(record["created_at_utc"])

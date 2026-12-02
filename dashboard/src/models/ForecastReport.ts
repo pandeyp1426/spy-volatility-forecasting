@@ -26,6 +26,7 @@ export class ForecastReport {
   }
 
   get studyLabel() {
+    if (this.record.study === "operational") return "Operational forecast";
     if (this.record.study === "retrospective_2026") return "Retrospective estimate";
     if (this.record.study === "formal_2027") return "Formal 2027 forecast";
     if (this.record.timing === "local_on_time") return "Locally on-time pilot";

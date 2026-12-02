@@ -65,4 +65,12 @@ Missing or changed source artifacts stop the export. Restore the pinned evidence
 
 ## Hosted updates
 
+Daily website forecasts run in GitHub Actions even when the research PC is off.
+An operational feed uses the frozen model and the latest completed NYSE close to
+cover the next five trading sessions, continuing across holidays and calendar
+years. Actual issue times, private evidence, numerical replay, and automatic
+deployment are retained. This feed is separate from the formal research study
+and does not publish realized outcomes. Hourly recovery attempts handle delayed
+runs and transient provider failures. See [continuous cloud operation](../docs/operations.md#continuous-cloud-website-forecasts-december-1-update).
+
 After activation, GitHub Actions checks for eligible closes, checkpoints the private journal, replays the forecasts and deploys the verified dashboard to Pages. An open tab checks for a release every minute. The displayed issue time comes from the journal. The live ticker updates independently. See the [one-time handoff and recovery instructions](../docs/operations.md#hosted-2026-pilot).

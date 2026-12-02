@@ -21,6 +21,19 @@ const pilot: Forecast = forecastSchema.parse(
   ),
 );
 describe("public research release", () => {
+  it("keeps the continuous feed separate from formal evidence and outcomes across years", () => {
+    const operational = {...pilot, study: "operational", timing: "operational",
+      origin: "2026-12-31", target_sessions: ["2027-01-04", "2027-01-05", "2027-01-06", "2027-01-07", "2027-01-08"],
+      next_update_after_utc: "2027-01-04T21:05:00Z", outcome_status: "withheld", outcome: undefined};
+    const row = forecastSchema.parse(operational);
+    expect(new ForecastReport(row).studyLabel).toBe("Operational forecast");
+    expect(outcomeLabel(row)).toBe("Not evaluated");
+    expect(forecastSchema.safeParse({...operational, origin: "2027-01-04"}).success).toBe(true);
+    expect(forecastSchema.safeParse({...operational, origin: "2028-01-03"}).success).toBe(true);
+    expect(forecastSchema.safeParse({...operational, outcome_status: "observed", outcome: pilot.outcome}).success).toBe(false);
+    expect(forecastSchema.safeParse({...operational, study: "formal_2027"}).success).toBe(false);
+    expect(forecastSchema.safeParse({...operational, next_update_after_utc: undefined}).success).toBe(false);
+  });
   it("keeps future target windows and distinguishes missing outcomes from a real zero", () => {
     const pending: Forecast = {...pilot, id: "1".repeat(64), origin: "2026-11-27",
       target_sessions: ["2026-11-30", "2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04"],
