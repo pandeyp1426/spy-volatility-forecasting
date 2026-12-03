@@ -10,7 +10,8 @@ Windows tasks are not needed. Keep `PILOT_HOSTED=true` and leave `PILOT_WRITER`
 unset or set to `github`.
 
 Hourly attempts run at minute 17 throughout the year, with additional attempts at
-minutes 7 and 37 during 17:00–23:59 UTC on weekdays. The exchange calendar chooses
+minutes 7, 27, 37, 47 and 57 during 17:00–23:59 UTC on weekdays. Together these
+provide ten-minute retries around the close. The exchange calendar chooses
 the latest completed close and the next five trading sessions, including holidays,
 early closes and year boundaries. Delayed runs retain their actual issue time;
 they do not backdate forecasts. A retry reuses the original successful record for
@@ -65,6 +66,13 @@ never enters the public commit.
 GitHub schedules can still be delayed or dropped, and provider outages can postpone
 an update; these retries do not create a strict wall-clock availability guarantee.
 See [GitHub's schedule limitations](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule).
+Check the workflow's actual `schedule` runs when diagnosing missing updates: an
+active workflow and a successful push-triggered deployment do not demonstrate that
+the timer fired. On December 2, the missing after-close run required an explicit
+workflow dispatch; the wider retry schedule was then refreshed. GitHub also
+[reported dropped workflow triggers that day](https://www.githubstatus.com/incidents/121bhnw0ptrb),
+but the repository's missing scheduled events cannot be conclusively attributed
+to that incident. A dispatch recovers due windows without backdating forecasts.
 The earlier Windows handoff instructions below are an optional alternative, not the
 active requirement for this cloud feed. Do not activate a second evidence writer.
 

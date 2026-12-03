@@ -9,8 +9,9 @@ on:
   schedule:
     # Hourly recovery continues overnight, on holidays, and across year boundaries.
     - cron: '17 * * * *'
-    # Additional attempts cover regular/early NYSE closes in either DST season.
-    - cron: '7,37 17-23 * * 1-5'
+    # Retry every ten minutes around regular/early closes in either DST season.
+    # Minute 17 is supplied by the hourly recovery schedule above.
+    - cron: '7,27,37,47,57 17-23 * * 1-5'
 permissions:
   contents: read
 concurrency:
