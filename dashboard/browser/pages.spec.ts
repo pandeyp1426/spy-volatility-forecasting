@@ -2,7 +2,6 @@ import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import type { Forecast } from "../src/types/public";
-import { outcomeLabel } from "../src/components/ForecastOutcome";
 
 const approved: Forecast[] = JSON.parse(readFileSync("public/data/forecasts.json", "utf8")).data.rows;
 const latest = approved[0];
@@ -13,7 +12,8 @@ test("saved volatility chart selects windows, filters outcomes and exports the a
   const history = page.getByRole("region", {name: "Forecast history & outcomes"});
   const outcome = page.getByRole("group", {name: "Selected forecast outcome"});
   await expect(history.getByText(new RegExp(`^${approved.length} saved windows`))).toBeVisible();
-  await expect(outcome.getByText(outcomeLabel(latest), {exact: true})).toBeVisible();
+  await expect(outcome.locator("strong")).toHaveText(latest.outcome ? `${latest.outcome.observed_pct.toFixed(3)}%` :
+    latest.outcome_status === "withheld" ? "Withheld" : "Pending");
   await expect(history.locator(".recharts-line-curve")).toHaveCount(4);
   await history.locator(".recharts-line-dots circle").first().click();
   await expect(history.getByLabel("Inspect saved forecast")).toHaveValue(approved.at(-1)!.id);
@@ -21,7 +21,7 @@ test("saved volatility chart selects windows, filters outcomes and exports the a
   await expect(history.locator(".recharts-line-curve")).toHaveCount(3);
   const observed = approved.find(row => row.outcome_status === "observed")!;
   await history.getByLabel("Inspect saved forecast").selectOption(observed.id);
-  await expect(outcome.getByText(`Observed · ${observed.outcome!.observed_pct.toFixed(3)}%`, {exact: true})).toBeVisible();
+  await expect(outcome.getByText(`${observed.outcome!.observed_pct.toFixed(3)}%`, {exact: true})).toBeVisible();
   await expect(page.locator(".ridge dd")).toHaveText(observed.predictions_pct.ridge.toFixed(3) + "%");
   await history.getByLabel("History outcome filter").selectOption("pending");
   const pendingRows = approved.filter(row => row.outcome_status === "pending");
@@ -119,11 +119,11 @@ test("a later publication adds a saved forecast and reveals an outcome without l
   updated = true;
   await page.clock.fastForward(61_000);
   await expect(history.getByText(new RegExp(`^${approved.length + 1} saved windows`))).toBeVisible();
-  await expect(page.getByRole("heading", {name: "Next five trading sessions", exact: true})).toBeVisible();
+  await expect(page.getByRole("heading", {name: "Forecast", exact: true})).toBeVisible();
   await expect(page.locator(".ridge dd")).toHaveText("2.345%");
-  await expect(page.getByText(/Next automatic update after/)).toBeVisible();
+  await expect(page.getByLabel("Prediction date").locator("option:checked")).toHaveText(newRecord.origin);
   await history.getByLabel("Inspect saved forecast").selectOption(resolved.id);
-  await expect(page.getByRole("group", {name: "Selected forecast outcome"}).getByText("Observed · 0.000%", {exact: true})).toBeVisible();
+  await expect(page.getByRole("group", {name: "Selected forecast outcome"}).getByText("0.000%", {exact: true})).toBeVisible();
   await expect(page.locator(".ridge dd")).toHaveText(resolved.predictions_pct.ridge.toFixed(3) + "%");
   const exportDownload = page.waitForEvent("download");
   await history.getByRole("button", {name: "Download saved-volatility-forecasts as CSV"}).click();
@@ -139,11 +139,11 @@ test("a later publication adds a saved forecast and reveals an outcome without l
   await expect(page.getByRole("group", {name: "Selected forecast outcome"}).getByText("Pending", {exact: true})).toBeVisible();
   await page.clock.setSystemTime(new Date(Date.parse(newRecord.next_update_after_utc!) + 60_000));
   await page.clock.fastForward(61_000);
-  await expect(page.getByText(/Waiting for a newer forecast/)).toBeVisible();
+  await expect(page.getByLabel("Prediction date").locator("option:checked")).toHaveText(newRecord.origin);
   await expect(page.locator(".ridge dd")).toHaveText("2.345%");
 });
 
-test("a provider delay shows the missing close and retains the last verified forecast", async ({page}) => {
+test("a provider delay retains the last verified forecast and its prediction date", async ({page}) => {
   const manifest = JSON.parse(readFileSync("public/data/manifest.json", "utf8"));
   const status = JSON.parse(readFileSync("public/data/status.json", "utf8"));
   status.data.forecast_service = {status: "waiting_for_prices", expected_origin: latest.target_sessions[0],
@@ -153,23 +153,25 @@ test("a provider delay shows the missing close and retains the last verified for
   await page.route("**/data/manifest.json", route => route.fulfill({json: manifest}));
   await page.route("**/data/status.json", route => route.fulfill({contentType: "application/json", body}));
   await page.goto("./");
-  await expect(page.getByText(/Waiting for verified prices for/)).toBeVisible();
+  await expect(page.getByLabel("Prediction date").locator("option:checked")).toHaveText(latest.origin);
   await expect(page.locator(".ridge dd")).toHaveText(latest.predictions_pct.ridge.toFixed(3) + "%");
 });
 
 test("recovered dates fill the selector without the missing-session panel or altered issue times", async ({page}) => {
   await page.goto("./");
   await expect(page.getByText(/pilot sessions have no on-time forecast/)).toHaveCount(0);
-  const selector = page.getByLabel("Based on close");
+  const selector = page.getByLabel("Prediction date");
   for (const day of ["12", "13", "16", "17", "18", "19", "20", "23", "24", "25", "27"])
     await expect(selector.locator("option").filter({hasText: `2026-11-${day}`})).toHaveCount(1);
   await expect(page.locator(".ridge dd")).toHaveText(latest.predictions_pct.ridge.toFixed(3) + "%");
   const retrospective = approved.find(row => row.study === "retrospective_2026")!;
   await selector.selectOption(retrospective.id === latest.id ? "" : retrospective.id);
-  await expect(page.locator(".stamp").filter({hasText: /Retrospective estimate.*Calculated/})).toBeVisible();
+  await expect(page.locator(".ridge dd")).toHaveText(retrospective.predictions_pct.ridge.toFixed(3) + "%");
+  await expect(page.getByRole("heading", {name: "Forecast", exact: true})).toBeVisible();
   const original = approved.find(row => row.origin === "2026-11-20")!;
   await selector.selectOption(original.id);
-  await expect(page.locator(".stamp").filter({hasText: /Late pilot.*Issued/})).toBeVisible();
+  await expect(page.locator(".ridge dd")).toHaveText(original.predictions_pct.ridge.toFixed(3) + "%");
+  await expect(page.locator(".forecast-card .stamp")).toHaveCount(0);
   expect(original.issued_at_utc).toBe("2026-11-22T05:22:28.095106+00:00");
 });
 
@@ -233,12 +235,20 @@ test("one page shows three estimates on desktop and mobile", async ({page}, info
   await page.goto("./#/forecasts");
   await expect(page.getByRole("heading", {name: "SPY volatility forecast"})).toBeVisible();
   await expect(page.locator(".estimates dd")).toHaveCount(3);
+  await expect(page.locator(".estimates dt")).toHaveText(["5", "20", "Ridge"]);
+  await expect(page.locator(".estimates dd")).toHaveText([latest.predictions_pct.hv5, latest.predictions_pct.hv20,
+    latest.predictions_pct.ridge].map(value => value.toFixed(3) + "%"));
+  await expect(page.getByLabel("Prediction date").locator("option:checked")).toHaveText(latest.origin);
+  await expect(page.locator(".forecast-card details, .forecast-card .stamp, .forecast-card .definition")).toHaveCount(0);
   await expect(page.locator(".ridge dd")).toHaveText(latest.predictions_pct.ridge.toFixed(3) + "%");
   await expect(page.getByRole("navigation")).toHaveCount(0);
   await page.screenshot({path: info.outputPath("forecast-desktop.png")});
-  await page.setViewportSize({width: 375, height: 812});
-  await expect(page.locator(".estimates").getByText("5-session benchmark", {exact: true})).toBeVisible();
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
+  for (const width of [375, 320]) {
+    await page.setViewportSize({width, height: 812});
+    const positions = await page.locator(".estimates dd").evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().y));
+    expect(Math.max(...positions) - Math.min(...positions)).toBeLessThan(1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
+  }
   await page.screenshot({path: info.outputPath("forecast-mobile.png")});
 });
 
@@ -251,7 +261,7 @@ test("refresh recovers a failed forecast request", async ({page}) => {
   await expect(page.locator(".ridge dd")).toHaveText(latest.predictions_pct.ridge.toFixed(3) + "%");
 });
 
-test("restored research charts and model inputs use the verified release", async ({page}) => {
+test("research charts use the verified release", async ({page}) => {
   await page.route("**/embed-widget/**", route => route.fulfill({body: "", contentType: "text/plain"}));
   await page.goto("./");
   const market = page.getByRole("region", {name: "Market history"});
@@ -283,10 +293,6 @@ test("restored research charts and model inputs use the verified release", async
   await expect(performance.getByRole("button", {name: "k = 2"})).toHaveAttribute("aria-pressed", "true");
   await analysis.selectOption("spikes");
   await expect(performance.getByText("High-outcome origins")).toBeVisible();
-  await page.getByText("Model inputs and forecast breakdown", {exact: true}).click();
-  await expect(page.locator(".model-inputs dd")).toHaveCount(5);
-  await expect(page.locator(".model-inputs dd").first()).toHaveText((100 * latest.predictors.log_return).toFixed(4) + "%");
-  await expect(page.locator(".compareplot .recharts-bar-rectangle")).toHaveCount(latest.outcome ? 4 : 3);
   await page.setViewportSize({width: 375, height: 812});
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
 });

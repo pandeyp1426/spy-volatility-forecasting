@@ -51,10 +51,12 @@ Keep retrospective estimates and formal-study records identified, and preserve
 the formal holdout and scoring rules when selecting any future training sample.
 
 The production page checks releases every minute and updates the default latest
-forecast automatically. An operational forecast shows its next expected update
-and a waiting message if that time passes. The service status also identifies a
-completed close whose verified prices are still unavailable, including when no
-operational forecast has yet been published. On weekends and holidays the most recent
+forecast automatically. Every forecast card uses the same compact layout:
+prediction date, forecast window, 5/20/Ridge estimates, and the observed value or
+Pending. Collection timestamps, explanations and the expandable breakdown are
+omitted from this card; the history and CSV retain the evidence and record types.
+The status dataset retains the next expected update and any completed close whose
+verified prices are unavailable. On weekends and holidays the most recent
 completed-session forecast stays visible. The target is one volatility estimate
 over five trading sessions, not five separate daily price predictions.
 
