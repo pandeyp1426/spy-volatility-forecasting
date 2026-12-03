@@ -1,5 +1,20 @@
 # Research decisions
 
+## 2026-12-03 — original reserved test evaluated at the user's request
+
+The user explicitly requested "I mean do the test now" and a minimal **Historic
+set** chart at the bottom of the website. The [fixed evaluation plan](protocols/reserved_test_protocol.md)
+was saved before opening test responses. Run `20261203T060352_reserved_test_52705046`
+scored all 415 original pooled-test identities with the unchanged deployed Ridge
+model and both historical-volatility benchmarks. No fitting or tuning occurred.
+Hash, membership, raw-window, scalar prediction and metric checks passed.
+
+These examples are now evaluated/exposed and remain excluded from model fitting.
+Original archived records retain their historical status; routine workflows
+still do not read this test. The random split's overlapping outcomes prevent an
+independent future-test claim. The frozen 2027 study remains unchanged. See
+[results and reproduction](results/reserved_test_results.md).
+
 ## 2026-11-19 — manual pilot outcome collected; automation remains inactive
 
 Imported the November 11 pilot by its pinned record hash and verified its original evidence without reissuing it. Acquired its now-mature November 12–18 outcome at 08:08:53.546912 UTC using one new six-price adjusted-close vintage. Observed daily-return sample SD was `0.006995661396605764`; independent scalar verification differed by `8.67e-19`. The separate manual pilot's three signed errors were +0.9377125265 pp (Ridge), +0.7243530518 pp (20-session benchmark) and +1.9265502714 pp (5-session benchmark). One observation establishes no general advantage; the original late forecast remains ineligible for any on-time prospective claim.

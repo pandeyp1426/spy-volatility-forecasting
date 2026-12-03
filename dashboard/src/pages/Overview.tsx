@@ -6,6 +6,7 @@ import ForecastOutcome from "../components/ForecastOutcome";
 const ForecastHistory = lazy(() => import("../components/ForecastHistory"));
 const Market = lazy(() => import("./Market"));
 const Performance = lazy(() => import("./Performance"));
+const HistoricSet = lazy(() => import("../components/HistoricSet"));
 const models = [{method: "hv5", label: "5"}, {method: "hv20", label: "20"}, {method: "ridge", label: "Ridge"}] as const;
 
 export default function Overview() {
@@ -49,6 +50,9 @@ export default function Overview() {
           <Market />
         </Suspense>
       </div>
+      <Suspense fallback={<p role="status">Loading historic set…</p>}>
+        <HistoricSet />
+      </Suspense>
     </>
   );
 }

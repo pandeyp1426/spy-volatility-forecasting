@@ -4,6 +4,14 @@ Estimate the standard deviation of SPY daily returns over the **next five tradin
 
 Ridge has lower aggregate temporal RMSE than both benchmarks, but dependence-aware uncertainty leaves its advantage over the five-session benchmark inconclusive. High-volatility underprediction remains unresolved. The 2027 model/protocol is prepared; prospective collection has not started. A [separate manual pilot](docs/pilot_forecast.md) generated and verified a forecast from the November 11, 2026 close. See [results](docs/results/uncertainty_results.md) and [the future evaluation protocol](docs/protocols/prospective_protocol.md).
 
+The original 415 reserved historical test examples were evaluated at the user's
+request on December 3, 2026 using the unchanged website model. Ridge had MAE
+0.332187 pp and RMSE 0.488006 pp. The overlapping random split limits independent
+forecasting claims. These examples are now evaluated/exposed and remain excluded
+from fitting. See [reserved test results](docs/results/reserved_test_results.md).
+The website's **Historic set** chart compares Ridge with observed volatility on
+these dates, with zoom, year selection and hover values.
+
 ## Setup
 
 **SPY Volatility Lab** shows the SPY price, the latest five-session Ridge forecast, and its two volatility benchmarks on one page. The local preview includes verified 2026 pilots. The static release shows approved records. [Dashboard setup, preview and publication](dashboard/README.md)

@@ -1,5 +1,9 @@
 # Pooled development results
 
+Subsequent update: the 415 reserved examples were evaluated on December 3, 2026
+with the frozen website model at the user's request. See [reserved test results](reserved_test_results.md).
+The original October experiment and its validation results below are preserved.
+
 Verified on **2026-10-24** using the original cached yfinance snapshot. Test remains reserved and unscored.
 
 | Model | N | MAE (pp) | RMSE (pp) | Bias (pp) |
